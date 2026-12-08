@@ -1,61 +1,75 @@
-# KWC Hub
+# KWC Hub · Kilmore Wellness Centre
 
-The team hub for Kilmore Wellness Centre (KWC Wallan). It brings together:
+One place for the KWC admin day: **Knowledge Base**, **SOPs** (with saved replies), **Accounts**, **SOD / EOD** messages and a **Tracker** calendar.
 
-- **Home**: today at a glance, with SOD and EOD status, overdue tasks, pinned guides and quick links.
-- **Knowledge base**: studio info and policies, plus **saved replies** with fill-in boxes such as `{First name}`.
-- **SOPs**: step-by-step guides with a tick-off checklist and an optional Loom or video link.
-- **Accounts**: a register of every studio login (website, username, owner, status, 2FA). Passwords are never stored in GitHub.
-- **SOD / EOD**: daily tasks (with repeat and carry-over), a SOD and EOD message builder, and a monthly tracker calendar.
-
-The app is a static site served by **GitHub Pages**. Data is saved in a **Google Sheet** through a small Google Apps Script.
-Until the Sheet is connected, the app runs in **demo mode** and saves to the current browser only.
+The website runs free on GitHub Pages. Your data (SOPs, tasks, passwords) is **not** stored on GitHub. It's saved in your browser, or in your own Google Sheet once you connect it.
 
 ---
 
-## 1. Turn on GitHub Pages
+## Step 1 · Upload the files to GitHub
 
-1. In this repository, open **Settings > Pages**.
-2. Under **Build and deployment**, choose **Deploy from a branch**, branch **main**, folder **/ (root)**, then **Save**.
-3. After a minute the site is live at `https://renzelsidekick.github.io/KWC/`.
+1. Open your repo: `github.com/renzelsidekick/KWC`
+2. Click **uploading an existing file** (or **Add file → Upload files**)
+3. Drag in all of these: `index.html`, `styles.css`, `app.js`, `Code.gs`, `README.md`
+4. Click **Commit changes**
 
-## 2. Connect the Google Sheet
+## Step 2 · Turn on the website
 
-1. Create a new Google Sheet in the studio's Google account, for example **KWC Hub Data**.
-2. In the Sheet, open **Extensions > Apps Script**. Delete what's there, paste in everything from [`backend/Code.gs`](backend/Code.gs), and save.
-3. Click the gear icon (**Project Settings**). Under **Script Properties**, add two properties:
-   - `STAFF_PASSCODE`: the passcode the team types to open the app.
-   - `ADMIN_PASSCODE`: a different passcode, needed to see or set account passwords. Share it only with people who need it.
-4. Back in the editor, choose the `setup` function and click **Run**. Approve the permissions. This creates the tabs: Knowledge, Replies, SOPs, Accounts, Tasks, SOD_EOD_Log, plus a hidden Secrets tab.
-5. Click **Deploy > New deployment**, pick type **Web app**, and set:
-   - **Execute as:** Me
-   - **Who has access:** Anyone
-6. Click **Deploy** and copy the **Web app URL** (it ends in `/exec`).
-7. In this repository, edit [`config.js`](config.js) and paste the URL into `API_URL`. Commit the change. The site updates within a minute.
+1. In the repo, go to **Settings → Pages**
+2. Under **Build and deployment**, set Source to **Deploy from a branch**
+3. Branch: **main**, folder: **/ (root)** → **Save**
+4. Wait 1–2 minutes. Your app will be at **https://renzelsidekick.github.io/KWC/**
 
-When you change `Code.gs` later, use **Deploy > Manage deployments > Edit > New version** so the URL stays the same.
+The app works straight away. Until you do Step 3, everything saves **in that browser only**.
 
-## 3. Settings
+## Step 2b · Load your KWC content
 
-Edit [`config.js`](config.js) to change the studio name, the manager's name used in SOD and EOD messages, your name, the time zone and the quick links.
-SOD and EOD wording can be changed in the app under **SOD / EOD > SOD & EOD > Templates** (saved per device).
+Your studio's own knowledge base, SOPs and account list are in a **private file** (`KWC-starter-content.json`). They are not in this repo because it's public.
 
-## Security notes
+1. Open the app → **Settings** → **Your details**: add your manager's name and email
+2. **Settings → Backup & move data → Restore from backup** → choose `KWC-starter-content.json`
+3. Keep that file somewhere private. Never upload it to GitHub.
 
-- This repository is **public**, so it must never contain passwords, passcodes or client data. `config.js` only holds the Apps Script URL.
-- All data, including SOPs, tasks and the accounts list, lives in the Google Sheet and is only returned to someone who enters the team passcode.
-- Account passwords sit in the hidden **Secrets** tab and are only shown after the admin passcode is entered. They hide again after a minute.
-- For the strongest protection, keep passwords in a password manager such as Bitwarden and just write "In Bitwarden" in the account notes.
-- To lock everyone out, change `STAFF_PASSCODE` in Script Properties.
+## Step 3 · Connect a Google Sheet (recommended)
+
+This backs up your data and lets you open the app on any computer or phone.
+
+1. Create a new Google Sheet (e.g. "KWC Hub Data"), logged in to the KWC Pilates Gmail
+2. **Extensions → Apps Script**
+3. Delete what's there, paste the whole of `Code.gs`, click **Save**
+4. Click the cog **Project Settings** → scroll to **Script properties** → **Add script property**
+   - Property: `APP_PIN`
+   - Value: a long passphrase only you know (e.g. four random words)
+5. **Deploy → New deployment** → type: **Web app**
+   - Execute as: **Me**
+   - Who has access: **Anyone**
+   - Click **Deploy** and approve the permissions
+6. Copy the **Web app URL** (ends in `/exec`)
+7. In KWC Hub open **Settings → Google Sheet connection**, paste the URL and your PIN → **Save & connect**
+8. Already added things in browser mode? Click **Copy browser data into the Sheet**
+
+Do 7 on each device you use. The URL and PIN are saved in that browser only.
+
+> **Changed `Code.gs` later?** Deploy → Manage deployments → ✏️ Edit → Version: **New version** → Deploy. The URL stays the same.
+
+## Security
+
+- The repo is public, but it only holds the app's code. No studio content, data, URL or PIN is in it. Never upload backups or the starter-content file here.
+- Anyone without the URL **and** your PIN can't see your data. After 10 wrong PINs the sheet locks for 15 minutes.
+- Passwords only load one at a time, when you tap Copy or Show.
+- Use a long PIN, and don't share the Apps Script URL.
+- For the most sensitive logins (banking, admin email), a password manager is still the safest place.
+
+## Fonts and colours
+
+- Colours: cream `#F2F1EB`, tan `#B48E74`, maroon `#6A0710`, deep maroon `#4A000D`, ink `#141111`
+- Headings use **Kelin Eator** and body text **Proxima Nova** if they're installed on your computer. Otherwise the free lookalikes **Playfair Display** and **Montserrat** load automatically.
 
 ## Files
 
-| Path | What it is |
-| --- | --- |
-| `index.html` | Page shell |
-| `config.js` | Public settings (Apps Script URL, names, links) |
-| `assets/app.js` | All screens and logic |
-| `assets/api.js` | Talks to the Google Sheet, or the browser in demo mode |
-| `assets/style.css` | Burgundy, tan and cream theme (Fraunces and Figtree fonts) |
-| `assets/seed.js` | Example content used in demo mode only |
-| `backend/Code.gs` | Google Apps Script backend for the Sheet |
+| File | What it does |
+|---|---|
+| `index.html` | The page shell and menu |
+| `styles.css` | The KWC look (colours, fonts, layout) |
+| `app.js` | Everything the app does, plus the starter KWC content |
+| `Code.gs` | The Google Sheet connection (goes in Apps Script, not used by GitHub) |
