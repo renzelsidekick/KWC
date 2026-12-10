@@ -14,7 +14,7 @@ const CFG_KEY = 'kwc_cfg', DB_KEY = 'kwc_db';
 const TABLES = ['kb', 'sops', 'replies', 'accounts', 'tasks', 'logs', 'fees', 'feerules', 'attendance'];
 const DEFAULTS = {
   studio: 'Kilmore Wellness Centre', me: 'Renzel', manager: '', managerEmail: '',
-  tz: 'Australia/Melbourne', api: '', pin: '',
+  tz: 'Australia/Melbourne', shift: '2:00–6:00 PM', api: '', pin: '',
 };
 const KB_CATS = ['Team & Roles', 'Systems & Access', 'Offers & Pricing', 'Policies', 'Leads & Pipeline', 'Retention', 'Drive & Files', 'Finance', 'Other'];
 const SOP_CATS = ['Daily', 'Leads & Pipeline', 'Fees & Billing', 'Retention', 'Finance', 'Reports', 'Admin'];
@@ -809,7 +809,7 @@ function renderTasks() {
             <button class="btn ${UI.msgType === 'SOD' ? 'primary' : ''}" onclick="genMsg('SOD')">${I.sun} Generate SOD</button>
             <button class="btn ${UI.msgType === 'EOD' ? 'primary' : ''}" onclick="genMsg('EOD')">${I.moon} Generate EOD</button>
           </div>
-          <textarea class="input msgbox" id="msgBox" style="margin-top:12px" placeholder="Tap Generate SOD in the morning, or Generate EOD before you finish. You can edit the message before sending.">${esc(UI.msg)}</textarea>
+          <textarea class="input msgbox" id="msgBox" style="margin-top:12px" placeholder="Tap Generate SOD at the start of your shift (2 PM Melbourne), or Generate EOD before you finish (6 PM). You can edit the message before sending.">${esc(UI.msg)}</textarea>
           <div class="grid g2" style="margin-top:10px;gap:8px">
             <button class="btn primary" onclick="sendMsg('copy',this)">${I.copy} Copy</button>
             <button class="btn" onclick="sendMsg('whatsapp')">${I.wa} WhatsApp</button>
@@ -904,20 +904,20 @@ function genMsg(type) {
   const overdue = DB.tasks.filter(isOverdue);
   let m = '';
   if (type === 'SOD') {
-    m = `Good morning${mgr}! 🌿\n\nHere's my Start of Day (SOD) focus list for ${cfg.studio} — ${dmy(d)}\n\n🌅 TODAY'S FOCUS\n`;
+    m = `Good afternoon${mgr}! 🌿\n\nHere's my Start of Day (SOD) focus list for ${cfg.studio} — ${dmy(d)}${cfg.shift ? '\n🕑 Shift: ' + cfg.shift + ' (Melbourne time)' : ''}\n\n🌅 TODAY'S FOCUS\n`;
     if (!list.length) m += '• No tasks scheduled yet.\n';
     list.forEach(t => { m += (t.status === 'Completed' ? '✅ ' : '☐ ') + t.task + (t.priority === 'High' ? ' (priority)' : '') + '\n'; if (t.notes) m += '   📝 ' + t.notes + '\n'; });
     const late = overdue.filter(t => t.date !== d);
     if (late.length) { m += '\n⏳ CARRIED OVER\n'; late.forEach(t => m += '☐ ' + t.task + ' (due ' + dmy(t.dueDate) + ')\n'); }
     m += `\n📊 SUMMARY\n• Total tasks: ${list.length}\n• High priority: ${list.filter(t => t.priority === 'High').length}\n• Overdue: ${overdue.length}\n`;
-    m += `\nPlease let me know if there are any other priorities you'd like me to focus on today.\n\nHave a great day ahead! 😊\n${cfg.me}`;
+    m += `\nPlease let me know if there are any other priorities you'd like me to focus on this afternoon.\n\nHave a great afternoon! 😊\n${cfg.me}`;
   } else {
     const done = list.filter(t => t.status === 'Completed'), left = list.filter(t => t.status !== 'Completed');
     const pct = list.length ? Math.round(done.length / list.length * 100) : 0;
     const bl = (arr, empty) => arr.length ? arr.map(t => '• ' + t.task + (t.notes ? '\n   📝 ' + t.notes : '')).join('\n') + '\n' : '• ' + empty + '\n';
     m = `Hi${mgr},\n\n🌙 END OF DAY (EOD) — ${dmy(d)}\n\n✅ DONE\n${bl(done, 'No tasks completed today.')}\n🔄 STILL TO BE DONE\n${bl(left, 'Nothing outstanding.')}`;
     m += `\n📊 Completion: ${pct}% (${done.length} of ${list.length})\n• Overdue: ${overdue.length}\n`;
-    m += `\nPlease let me know if there's anything you'd like me to prioritise tomorrow.\n\nHave a great evening! 😊\n${cfg.me}`;
+    m += `\nPlease let me know if there's anything you'd like me to prioritise in my next shift.\n\nHave a great evening! 😊\n${cfg.me}`;
   }
   UI.msg = m; UI.msgType = type; renderTasks();
 }
@@ -1068,6 +1068,7 @@ function renderSettings() {
         <div class="field"><label>Your name (signs SOD / EOD)</label><input class="input" id="sMe" value="${esc(cfg.me)}"></div>
         <div class="field"><label>Manager's first name (greeting)</label><input class="input" id="sMgr" value="${esc(cfg.manager)}" placeholder="e.g. ____"></div>
         <div class="field"><label>Manager's email (for Email button)</label><input class="input" id="sMgrEmail" value="${esc(cfg.managerEmail)}" placeholder="name@…"></div>
+        <div class="field"><label>Your shift (shown on your SOD)</label><input class="input" id="sShift" value="${esc(cfg.shift || '')}" placeholder="e.g. 2:00–6:00 PM"></div>
         <div class="field"><label>Studio time zone (sets "today")</label><select class="input" id="sTz">${[...new Set([cfg.tz, ...tzs])].map(z => `<option ${z === cfg.tz ? 'selected' : ''}>${z}</option>`).join('')}</select></div>
       </div>
       <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn primary" onclick="saveDetails()">Save details</button></div>
@@ -1097,7 +1098,7 @@ function renderSettings() {
   </div>`;
 }
 function saveDetails() {
-  Object.assign(cfg, { studio: $('sStudio').value.trim() || DEFAULTS.studio, me: $('sMe').value.trim(), manager: $('sMgr').value.trim(), managerEmail: $('sMgrEmail').value.trim(), tz: $('sTz').value });
+  Object.assign(cfg, { studio: $('sStudio').value.trim() || DEFAULTS.studio, me: $('sMe').value.trim(), manager: $('sMgr').value.trim(), managerEmail: $('sMgrEmail').value.trim(), shift: $('sShift').value.trim(), tz: $('sTz').value });
   store(CFG_KEY, cfg); UI.day = null; toast('Details saved'); renderSettings();
 }
 async function testConn() {
