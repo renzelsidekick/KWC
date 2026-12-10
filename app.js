@@ -11,7 +11,7 @@
 
 /* ================= CONFIG ================= */
 const CFG_KEY = 'kwc_cfg', DB_KEY = 'kwc_db';
-const TABLES = ['kb', 'sops', 'replies', 'accounts', 'tasks', 'logs'];
+const TABLES = ['kb', 'sops', 'replies', 'accounts', 'tasks', 'logs', 'fees', 'feerules', 'attendance'];
 const DEFAULTS = {
   studio: 'Kilmore Wellness Centre', me: 'Renzel', manager: '', managerEmail: '',
   tz: 'Australia/Melbourne', api: '', pin: '',
@@ -22,7 +22,7 @@ const TASK_CATS = ['Leads & Pipeline', 'Fees & Billing', 'Retention', 'Finance',
 const CHANNELS = ['SMS', 'Email', 'Mindbody', 'Instagram DM', 'Facebook', 'Google review', 'WhatsApp', 'Other'];
 
 let cfg = Object.assign({}, DEFAULTS, recall(CFG_KEY) || {});
-const DB = { kb: [], sops: [], replies: [], accounts: [], tasks: [], logs: [] };
+const DB = { kb: [], sops: [], replies: [], accounts: [], tasks: [], logs: [], fees: [], feerules: [], attendance: [] };
 const UI = {
   route: 'home', id: null,
   q: { kb: '', sops: '', accounts: '' }, cat: { kb: 'All', sops: 'All' },
@@ -206,7 +206,7 @@ function seed() {
 /* ================= ROUTER ================= */
 function parseHash() {
   const p = location.hash.replace(/^#\/?/, '').split('/');
-  UI.route = ['home', 'kb', 'sops', 'accounts', 'tasks', 'tracker', 'settings'].includes(p[0]) ? p[0] : 'home';
+  UI.route = ['home', 'kb', 'sops', 'accounts', 'tasks', 'tracker', 'attendance', 'fees', 'settings'].includes(p[0]) ? p[0] : 'home';
   UI.id = p[1] ? decodeURIComponent(p[1]) : null;
 }
 window.addEventListener('hashchange', () => { parseHash(); UI.showPw = false; UI.loginStage = 0; render(true); });
@@ -224,6 +224,8 @@ function render(scrollTop) {
   else if (r === 'accounts') { renderAccSide(); renderAccMain(); }
   else if (r === 'tasks') renderTasks();
   else if (r === 'tracker') renderTracker();
+  else if (r === 'attendance') renderAttendance();
+  else if (r === 'fees') renderFees();
   else if (r === 'settings') renderSettings();
   if (scrollTop) $('main').scrollTop = 0;
 }

@@ -23,8 +23,11 @@ const TABLES = {
   accounts: ['id', 'platform', 'url', 'username', 'password', 'status', 'notes', 'verified', 'updated'],
   tasks:    ['id', 'date', 'task', 'category', 'priority', 'dueDate', 'status', 'notes', 'completedAt', 'createdAt', 'updated'],
   logs:     ['id', 'date', 'type', 'message', 'via', 'savedAt', 'updated'],
+  fees:     ['id', 'classDate', 'classTime', 'client', 'className', 'type', 'membership', 'amount', 'status', 'chargedOn', 'cancelledAt', 'minutesBefore', 'notes', 'attendanceId', 'createdAt', 'updated'],
+  feerules: ['id', 'membership', 'lateFee', 'noShowFee', 'notes', 'updated'],
+  attendance: ['id', 'date', 'classTime', 'className', 'instructor', 'client', 'membership', 'status', 'cancelledAt', 'notes', 'feeId', 'updated'],
 };
-const TAB_NAMES = { kb: 'Knowledge', sops: 'SOPs', replies: 'Replies', accounts: 'Accounts', tasks: 'Tasks', logs: 'SOD EOD Log' };
+const TAB_NAMES = { kb: 'Knowledge', sops: 'SOPs', replies: 'Replies', accounts: 'Accounts', tasks: 'Tasks', logs: 'SOD EOD Log', fees: 'Fees', feerules: 'Fee Rules', attendance: 'Attendance' };
 const HIDDEN = { accounts: true, replies: true };
 
 /* ---------- entry points ---------- */
@@ -50,7 +53,7 @@ function handle_(req) {
     case 'listAll':    return listAll_(false);
     case 'exportAll':  return listAll_(true);
     case 'upsert':     return lock_(() => upsert_(table_(req.table), req.row));
-    case 'upsertMany': return lock_(() => (req.rows || []).map(r => upsert_(table_(req.table), r)));
+    case 'upsertMany': return lock_(() => upsertMany_(table_(req.table), req.rows || []));
     case 'remove':     return lock_(() => remove_(table_(req.table), req.id));
     case 'secret':     return secret_(req.id);
     default: throw new Error('Unknown action: ' + req.action);
@@ -132,6 +135,22 @@ function upsert_(t, row) {
   if (r < 0) r = sh.getLastRow() + 1;
   sh.getRange(r, 1, 1, head.length).setNumberFormat('@').setValues([values]);
   return { id: row.id };
+}
+
+/* batch version: updates rows in place and appends new ones in one write */
+function upsertMany_(t, rows) {
+  if (t === 'accounts') return rows.map(r => upsert_(t, r));
+  const sh = sheet_(t), head = headers_(sh), last = sh.getLastRow();
+  const ids = last > 1 ? sh.getRange(2, 1, last - 1, 1).getDisplayValues().map(r => r[0]) : [];
+  const adds = [];
+  rows.forEach(row => {
+    if (!row || !row.id) return;
+    const i = ids.indexOf(String(row.id));
+    if (i >= 0) { upsert_(t, row); return; }
+    adds.push(head.map(h => row[h] === undefined || row[h] === null ? '' : (typeof row[h] === 'object' ? JSON.stringify(row[h]) : String(row[h]))));
+  });
+  if (adds.length) sh.getRange(sh.getLastRow() + 1, 1, adds.length, head.length).setNumberFormat('@').setValues(adds);
+  return rows.map(r => ({ id: r.id }));
 }
 
 function remove_(t, id) {

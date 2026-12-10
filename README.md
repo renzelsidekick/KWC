@@ -1,6 +1,6 @@
 # KWC Hub · Kilmore Wellness Centre
 
-One place for the KWC admin day: **Knowledge Base**, **SOPs** (with saved replies), **Accounts**, **SOD / EOD** messages and a **Tracker** calendar.
+One place for the KWC admin day: **Knowledge Base**, **SOPs** (with saved replies), **Accounts**, **SOD / EOD** messages, a **Tracker** calendar, a daily **Attendance** check and **Fees** for no-shows and late cancels.
 
 The website runs free on GitHub Pages. Your data (SOPs, tasks, passwords) is **not** stored on GitHub. It's saved in your browser, or in your own Google Sheet once you connect it.
 
@@ -10,7 +10,7 @@ The website runs free on GitHub Pages. Your data (SOPs, tasks, passwords) is **n
 
 1. Open your repo: `github.com/renzelsidekick/KWC`
 2. Click **uploading an existing file** (or **Add file → Upload files**)
-3. Drag in all of these: `index.html`, `styles.css`, `app.js`, `Code.gs`, `README.md`
+3. Drag in all of these: `index.html`, `styles.css`, `app.js`, `attendance.js`, `fees.js`, `Code.gs`, `README.md`
 4. Click **Commit changes**
 
 ## Step 2 · Turn on the website
@@ -52,6 +52,13 @@ Do 7 on each device you use. The URL and PIN are saved in that browser only.
 
 > **Changed `Code.gs` later?** Deploy → Manage deployments → ✏️ Edit → Version: **New version** → Deploy. The URL stays the same.
 
+## Attendance and fees
+
+- **Attendance**: each day, copy the class list or attendance report from Mindbody (with the header row) and click **Paste bookings**. Bookings with no sign-in are flagged. **Copy instructor message** makes a ready-to-send note for the instructors' group chat. Mark each booking Came, No-show, Late cancel or Excused, then **Add to charge list**. **Excel** downloads the day as a CSV that opens in Excel.
+- **Fees**: the policy is to cancel or message at least 2 hours before class. **Should I charge?** applies the rule for a single booking. The charge list tracks To charge, Charged and Waived, and **Message** copies a note for the client. Set your memberships and fee amounts under **Memberships & fees** (stored in your data, not in this repo).
+
+> Already connected a Google Sheet? Paste the new `Code.gs` into Apps Script and deploy a **New version** so the Attendance, Fees and Fee Rules tabs work.
+
 ## Security
 
 - The repo is public, but it only holds the app's code. No studio content, data, URL or PIN is in it. Never upload backups or the starter-content file here.
@@ -71,5 +78,7 @@ Do 7 on each device you use. The URL and PIN are saved in that browser only.
 |---|---|
 | `index.html` | The page shell and menu |
 | `styles.css` | The KWC look (colours, fonts, layout) |
-| `app.js` | Everything the app does, plus the starter KWC content |
+| `app.js` | Everything the app does |
+| `attendance.js` | Daily attendance check |
+| `fees.js` | No-show and late-cancel fees |
 | `Code.gs` | The Google Sheet connection (goes in Apps Script, not used by GitHub) |
