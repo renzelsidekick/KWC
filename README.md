@@ -69,8 +69,7 @@ Do 7 on each device you use. The URL and PIN are saved in that browser only.
 
 ## Fonts and colours
 
-- Colours: cream `#F2F1EB`, tan `#B48E74`, maroon `#6A0710`, deep maroon `#4A000D`, ink `#141111`
-- Headings use **Kelin Eator** and body text **Proxima Nova** if they're installed on your computer. Otherwise the free lookalikes **Playfair Display** and **Montserrat** load automatically.
+KWC Wallan house style: one colour, navy `#1F2A44`, with light blue-grey `#E3E7EF` for table headers and soft fills. Arial throughout.
 
 ## Files
 

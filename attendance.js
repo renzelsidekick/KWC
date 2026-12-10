@@ -37,7 +37,7 @@ function renderAttendance() {
       </div>
       <div class="row" style="margin-top:16px">
         <button class="btn sm" onclick="attShift(-1)">${I.left}</button>
-        <input type="date" class="input" style="width:auto;background:rgba(242,241,235,.95);color:var(--ink)" value="${d}" onchange="attState().date=this.value||today();renderAttendance()">
+        <input type="date" class="input" style="width:auto;background:rgba(255,255,255,.95);color:var(--ink)" value="${d}" onchange="attState().date=this.value||today();renderAttendance()">
         <button class="btn sm" onclick="attShift(1)">${I.right}</button>
         ${d !== today() ? `<button class="btn sm" onclick="attState().date=today();renderAttendance()">Today</button>` : ''}
         <span style="flex:1"></span>

@@ -763,7 +763,7 @@ function renderTasks() {
           <div class="sub">${esc(longDate(d))}</div></div>
         <div class="datebar">
           <button class="btn sm" onclick="shiftDay(-1)" title="Previous day">${I.left}</button>
-          <input type="date" class="input" id="dayPick" value="${d}" onchange="UI.day=this.value||today();renderTasks()" style="background:rgba(242,241,235,.1);color:var(--cream);border-color:rgba(242,241,235,.25);color-scheme:dark">
+          <input type="date" class="input" id="dayPick" value="${d}" onchange="UI.day=this.value||today();renderTasks()" style="background:rgba(255,255,255,.1);color:var(--cream);border-color:rgba(255,255,255,.25);color-scheme:dark">
           <button class="btn sm" onclick="UI.day=today();renderTasks()">Today</button>
           <button class="btn sm" onclick="shiftDay(1)" title="Next day">${I.right}</button>
         </div>
