@@ -22,13 +22,23 @@ function loadXlsx() {
     document.head.appendChild(s);
   });
 }
+/* Mindbody's ".xls" downloads are really HTML tables (often with missing <tr> tags).
+   The browser's own HTML reader repairs those, so use it instead of the Excel reader. */
+function htmlRows(text) {
+  const doc = new DOMParser().parseFromString(text, 'text/html');
+  return [...doc.querySelectorAll('tr')].map(tr => [...tr.cells].map(td => td.textContent.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()));
+}
 async function readSheet(file) {
-  await loadXlsx();
-  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', raw: true, cellDates: false });
-  const ws = wb.Sheets[wb.SheetNames[0]];
-  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' })
-    .map(r => r.map(c => typeof c === 'string' ? c.trim() : c))
-    .filter(r => r.some(c => c !== '' && c != null));
+  const buf = await file.arrayBuffer();
+  const head = new TextDecoder().decode(buf.slice(0, 4000));
+  let rows;
+  if (/<table|<html|<!doctype/i.test(head)) rows = htmlRows(new TextDecoder().decode(buf));
+  else {
+    await loadXlsx();
+    const wb = XLSX.read(buf, { type: 'array', raw: true, cellDates: false });
+    rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+  }
+  rows = rows.map(r => r.map(c => typeof c === 'string' ? c.trim() : c)).filter(r => r.some(c => c !== '' && c != null));
   if (!rows.length) return { headers: [], rows: [] };
   // header row = the row in the first 20 that looks most like column names (Mindbody adds title rows on top)
   const KEY = /client|name|date|time|class|status|cancel|pricing|email|visit|service|type|membership|staff|signed/i;
@@ -115,7 +125,7 @@ renderAttendance = function () {
 const IMPF = [
   ['client', 'Client name', true], ['lastName', 'Last name (if separate)'], ['email', 'Email'], ['className', 'Class / service'],
   ['classDate', 'Class date', true], ['classTime', 'Class time (if separate)'], ['cancelDate', 'Cancelled on (date, or date + time)'],
-  ['cancelTime', 'Cancel time (if separate)'], ['status', 'Status (No show / Late cancel…)'], ['membership', 'Pricing option / membership'],
+  ['cancelTime', 'Cancel time (if separate)'], ['cancelledBy', 'Cancelled by'], ['status', 'Status / method (No show, late, early…)'], ['membership', 'Pricing option / membership'],
 ];
 const IMP_PAT = {
   email: [/e-?mail/i],
@@ -129,7 +139,15 @@ const IMP_PAT = {
   status: [/status|attendance|late\s*cancel|no\s*show/i, /^type$|visit\s*type|reason/i],
   membership: [/pricing|series|membership|contract|package|payment|pass/i],
 };
+/* Known Mindbody layouts, matched by their column names */
+const PRESETS = [
+  { name: 'Mindbody Cancellations report', test: h => h.includes('cancel date/time') && h.includes('method'),
+    cols: { cancelDate: 'cancel date/time', cancelledBy: 'cancelled by', classDate: 'date', classTime: 'time', className: 'type', teacher: 'teacher', client: 'client', status: 'method' } },
+];
 function detectCols(headers) {
+  const low = headers.map(h => String(h).trim().toLowerCase());
+  const p = PRESETS.find(x => x.test(low));
+  if (p) { const map = {}; Object.entries(p.cols).forEach(([k, h]) => { const i = low.indexOf(h); if (i >= 0) map[k] = i; }); map._preset = p.name; return map; }
   const used = new Set(), map = {};
   ['email', 'cancelDate', 'cancelTime', 'classDate', 'classTime', 'lastName', 'client', 'className', 'status', 'membership'].forEach(f => {
     for (const re of IMP_PAT[f]) {
@@ -154,7 +172,7 @@ async function feeImportFile(source, input) {
   IMPJOB = { source, file: file.name, sh, map: saved ? saved.map : detectCols(sh.headers), order: saved ? saved.order : 'auto', def: saved ? saved.def : (source === 'cancel' ? 'Cancelled' : '') };
   const opts = sel => '<option value="">(none)</option>' + sh.headers.map((h, i) => `<option value="${i}" ${sel === i ? 'selected' : ''}>${esc(h)}</option>`).join('');
   openModal(`${modalHead('Check the columns')}
-    <div class="small muted" style="margin-top:6px"><b>${esc(file.name)}</b> · ${sh.rows.length} rows. Columns were matched automatically. Fix any that are wrong; this layout is remembered next time.</div>
+    <div class="small muted" style="margin-top:6px"><b>${esc(file.name)}</b> · ${sh.rows.length} rows.${IMPJOB.map._preset ? ' Recognised as the <b>' + esc(IMPJOB.map._preset) + '</b>.' : ''} Columns were matched automatically. Fix any that are wrong; this layout is remembered next time.</div>
     <div class="f2">${IMPF.map(([k, l, req]) => `<div class="field"><label>${esc(l)}${req ? ' *' : ''}</label><select class="input" data-imp="${k}">${opts(IMPJOB.map[k])}</select></div>`).join('')}</div>
     <div class="f2">
       <div class="field"><label>Dates in this file are</label><select class="input" id="impOrder">${[['auto', 'Work it out (Australian first)'], ['dmy', 'Day/Month (Australia)'], ['mdy', 'Month/Day (US)']].map(([v, l]) => `<option value="${v}" ${IMPJOB.order === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -181,12 +199,12 @@ function feeImportFinish() {
     const ct = J.map.classTime !== undefined ? parseDT(c(r, 'classTime'), J.order).t : '';
     const xd = parseDT(c(r, 'cancelDate'), J.order), xt = J.map.cancelTime !== undefined ? parseDT(c(r, 'cancelTime'), J.order).t : '';
     const row = { client, email: String(c(r, 'email') || '').trim(), className: String(c(r, 'className') || '').trim(), classDate: cd.d, classTime: ct || cd.t,
-      cancelDate: xd.d, cancelTime: xt || xd.t, status: String(c(r, 'status') || '').trim() || J.def, membership: String(c(r, 'membership') || '').trim(), source: J.source };
+      cancelDate: xd.d, cancelTime: xt || xd.t, cancelledBy: String(c(r, 'cancelledBy') || '').trim(), status: String(c(r, 'status') || '').trim() || J.def, membership: String(c(r, 'membership') || '').trim(), source: J.source };
     const ex = s.rows.find(x => key(x) === key(row))
       || (!row.classTime && s.rows.find(x => normName(x.client) === normName(row.client) && x.classDate === row.classDate))
       || (row.classTime && s.rows.find(x => normName(x.client) === normName(row.client) && x.classDate === row.classDate && !x.classTime));
     if (ex) {
-      ['email', 'className', 'classTime', 'cancelDate', 'cancelTime', 'membership'].forEach(f => { if (!ex[f] && row[f]) ex[f] = row[f]; });
+      ['email', 'className', 'classTime', 'cancelDate', 'cancelTime', 'cancelledBy', 'membership'].forEach(f => { if (!ex[f] && row[f]) ex[f] = row[f]; });
       const rank = v => /no.?show|absent/i.test(v) ? 3 : /late/i.test(v) ? 2 : /cancel/i.test(v) ? 1 : 0;
       if (rank(row.status) > rank(ex.status)) ex.status = row.status;
       if (!String(ex.source).includes(row.source)) ex.source += '+' + row.source;
@@ -222,6 +240,8 @@ function finalFor(r) {
   const type = v && v.type ? v.type : (noshow ? 'No-show' : 'Late cancel');
   const rule = ruleFor(r.membership);
   const amount = rule ? (type === 'No-show' ? rule.noShowFee : rule.lateFee) : '';
+  if (!check && v && v.kind === 'charge' && /^early/.test(st))
+    check = stripTags(v.text) + ' But Mindbody marked it "early", so staff may have waived it. Confirm before charging';
   if (!check && v) {
     if (!r.membership) check = stripTags(v.text) + ' No membership in the files. Check it in Mindbody';
     else if (!rule) check = stripTags(v.text) + ' "' + r.membership + '" isn\'t in your Memberships & fees list';
@@ -255,7 +275,7 @@ function importCard() {
     ${list.map(r => `<tr>
       <td style="white-space:nowrap"><b>${esc(ampm(r.classTime) || '—')}</b> ${esc(shortDate(r.classDate))}<div class="small muted">${esc(r.className || '')}</div></td>
       <td><b style="font-weight:600">${esc(r.client)}</b>${r.email ? `<div class="small muted">${esc(r.email)}</div>` : ''}</td>
-      <td style="white-space:nowrap">${r.cancelDate ? esc(shortDate(r.cancelDate) + ' ' + (ampm(r.cancelTime) || '')) + (r.v.mins !== undefined && !isNaN(r.v.mins) ? `<div class="small muted">${r.v.mins < 0 ? mins2txt(r.v.mins) + ' after start' : mins2txt(r.v.mins) + ' before'}</div>` : '') : `<span class="small muted">${esc(r.status || '—')}</span>`}</td>
+      <td style="white-space:nowrap">${r.cancelDate ? esc(shortDate(r.cancelDate) + ' ' + (ampm(r.cancelTime) || '')) + (r.v.mins !== undefined && !isNaN(r.v.mins) ? `<div class="small muted">${r.v.mins < 0 ? mins2txt(r.v.mins) + ' after start' : mins2txt(r.v.mins) + ' before'}</div>` : '') + (r.cancelledBy && normName(r.cancelledBy) !== normName(r.client) ? `<div class="small muted">by ${esc(r.cancelledBy)}</div>` : '') : `<span class="small muted">${esc(r.status || '—')}</span>`}</td>
       <td class="small">${esc(r.membership || '—')}</td>
       <td style="min-width:230px"><span class="pill ${pill(r.v.kind)}">${r.v.kind === 'charge' ? esc(r.v.type) + (money(r.v.amount) ? ' · ' + esc(money(r.v.amount)) : '') : r.v.kind === 'nofee' ? 'No fee' : r.v.kind === 'check' ? 'Check' : 'On list'}</span><div class="small muted" style="margin-top:4px">${esc(r.v.why)}</div></td>
       <td>${r.v.kind === 'done' ? '' : `<select class="input" style="padding:5px 8px;font-size:12.5px;width:auto" onchange="impSet('${jsq(r.id)}',this.value)"><option value="" ${!r.override ? 'selected' : ''}>Auto</option><option value="charge" ${r.override === 'charge' ? 'selected' : ''}>Charge</option><option value="skip" ${r.override === 'skip' ? 'selected' : ''}>No fee</option></select>`}</td>
