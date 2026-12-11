@@ -70,6 +70,16 @@ Work it each **Tuesday or Wednesday** for the week before. The page opens on las
 
 > Connected to a Google Sheet? Paste the latest `Code.gs` into Apps Script and deploy a **New version** so the new fee columns are saved.
 
+## Red flag report (Monday)
+
+Open **https://renzelsidekick.github.io/KWC/redflag/** (or **Red flags** in the KWC Hub menu).
+
+1. Each Monday, click **Upload Excel** and choose the `KWC Zero Sessions Red Flag … .xlsx` file (or drop it on the page).
+2. The dashboard shows the week by **membership**, by **class type**, and **all clients**. Click any client to see every detail, call, text or email them, and tick **Followed up** with a note.
+3. **History** keeps up to 26 weeks so you can see who is flagged week after week.
+
+The Excel is read inside your browser. Client details are saved only in that browser on that computer, never in this repo. Don't upload the Excel files to GitHub.
+
 ## Security
 
 - The repo is public, but it only holds the app's code. No studio content, data, URL or PIN is in it. Never upload backups or the starter-content file here.
