@@ -236,15 +236,20 @@ function finalFor(r) {
   else check = /late/.test(st) ? 'Marked late cancel, but there\'s no cancel time to check' : (st ? 'No cancel time for "' + r.status + '"' : 'No status or cancel time');
   if (v && v.kind === 'ok') return { kind: 'nofee', why: stripTags(v.text), mins: v.mins };
   if (v && v.kind === 'need') check = stripTags(v.text);
+  if (noshow && hasCx && r.classTime) {
+    const before = (new Date(r.classDate + 'T' + r.classTime) - new Date(r.cancelDate + 'T' + r.cancelTime)) / 60000;
+    if (before >= feeHours() * 60) check = 'Marked no-show, but a cancellation ' + mins2txt(before) + ' before class is recorded. Check which is right';
+  }
   if (noshow && att && att.status === 'Needs check') check = 'No-show, but it\'s a missing sign-in on the attendance check. Confirm they didn\'t come';
   const type = v && v.type ? v.type : (noshow ? 'No-show' : 'Late cancel');
   const rule = ruleFor(r.membership);
-  const amount = rule ? (type === 'No-show' ? rule.noShowFee : rule.lateFee) : '';
+  const amount = rule ? (type === 'No-show' ? rule.noShowFee : rule.lateFee) : (r.fee || '');
   if (!check && v && v.kind === 'charge' && /^early/.test(st))
     check = stripTags(v.text) + ' But Mindbody marked it "early", so staff may have waived it. Confirm before charging';
   if (!check && v) {
     if (!r.membership) check = stripTags(v.text) + ' No membership in the files. Check it in Mindbody';
-    else if (!rule) check = stripTags(v.text) + ' "' + r.membership + '" isn\'t in your Memberships & fees list';
+    else if (!rule && r.fee !== undefined && r.fee !== '' && !num(r.fee)) return { kind: 'nofee', why: stripTags(v.text) + ' Mindbody shows a $0 fee for this client', mins: v.mins };
+    else if (!rule) check = stripTags(v.text) + ' "' + r.membership + '" isn\'t in your Memberships & fees list' + (money(r.fee) ? ' (Mindbody says ' + money(r.fee) + ')' : '');
     else if (!num(amount)) return { kind: 'nofee', why: 'No ' + type.toLowerCase() + ' fee for ' + rule.membership, mins: v.mins };
   }
   if (check && r.override !== 'charge') return { kind: 'check', why: check, type, amount, mins: v && v.mins };
@@ -276,17 +281,18 @@ function importCard() {
       <td style="white-space:nowrap"><b>${esc(ampm(r.classTime) || '—')}</b> ${esc(shortDate(r.classDate))}<div class="small muted">${esc(r.className || '')}</div></td>
       <td><b style="font-weight:600">${esc(r.client)}</b>${r.email ? `<div class="small muted">${esc(r.email)}</div>` : ''}</td>
       <td style="white-space:nowrap">${r.cancelDate ? esc(shortDate(r.cancelDate) + ' ' + (ampm(r.cancelTime) || '')) + (r.v.mins !== undefined && !isNaN(r.v.mins) ? `<div class="small muted">${r.v.mins < 0 ? mins2txt(r.v.mins) + ' after start' : mins2txt(r.v.mins) + ' before'}</div>` : '') + (r.cancelledBy && normName(r.cancelledBy) !== normName(r.client) ? `<div class="small muted">by ${esc(r.cancelledBy)}</div>` : '') : `<span class="small muted">${esc(r.status || '—')}</span>`}</td>
-      <td class="small">${esc(r.membership || '—')}</td>
+      <td class="small">${esc(r.membership || '—')}${r.pricing ? `<div class="muted">${esc(r.pricing)}</div>` : ''}${money(r.fee) ? `<div class="muted">Mindbody fee ${esc(money(r.fee))}</div>` : ''}</td>
       <td style="min-width:230px"><span class="pill ${pill(r.v.kind)}">${r.v.kind === 'charge' ? esc(r.v.type) + (money(r.v.amount) ? ' · ' + esc(money(r.v.amount)) : '') : r.v.kind === 'nofee' ? 'No fee' : r.v.kind === 'check' ? 'Check' : 'On list'}</span><div class="small muted" style="margin-top:4px">${esc(r.v.why)}</div></td>
       <td>${r.v.kind === 'done' ? '' : `<select class="input" style="padding:5px 8px;font-size:12.5px;width:auto" onchange="impSet('${jsq(r.id)}',this.value)"><option value="" ${!r.override ? 'selected' : ''}>Auto</option><option value="charge" ${r.override === 'charge' ? 'selected' : ''}>Charge</option><option value="skip" ${r.override === 'skip' ? 'selected' : ''}>No fee</option></select>`}</td>
       <td><button class="icon" title="Remove from this list" onclick="impDel('${jsq(r.id)}')">${I.trash}</button></td></tr>`).join('')}
     </tbody></table></div>`;
   return `<div class="card mb">
     <div class="row between"><div><h3>${I.down2} Import from Mindbody · final list</h3>
-      <div class="small muted" style="margin-top:2px">Import the cancellation report and the no-show / late-cancel list (Excel or CSV). Rows for the same client and class are merged.</div></div>
+      <div class="small muted" style="margin-top:2px">Import the <b>Cancellations</b> report, plus a screenshot (or copied text) of Mindbody's <b>Late Cancel / No Show</b> screen. Rows for the same client and class are merged.</div></div>
       <div class="row" style="gap:6px">
         <label class="btn primary">${I.up || I.down2} Cancellation report<input type="file" class="hide" accept=".xlsx,.xls,.csv" onchange="feeImportFile('cancel',this)"></label>
-        <label class="btn primary">${I.up || I.down2} No-show / late-cancel list<input type="file" class="hide" accept=".xlsx,.xls,.csv" onchange="feeImportFile('list',this)"></label>
+        <button class="btn primary" onclick="openScreenImport()">${I.up || I.down2} Late Cancel / No Show screen</button>
+        <label class="btn" title="Excel or CSV export of the no-show / late-cancel list">${I.up || I.down2} List file<input type="file" class="hide" accept=".xlsx,.xls,.csv" onchange="feeImportFile('list',this)"></label>
       </div></div>
     ${s.rows.length ? `
     <div class="row between" style="margin-top:14px">
@@ -330,4 +336,107 @@ function impCopy(btn) {
   const sec = (t, k) => { const l = rows.filter(r => r.v.kind === k); return l.length ? `${t} (${l.length})\n${l.map(line).join('\n')}\n\n` : ''; };
   const total = rows.filter(r => r.v.kind === 'charge').reduce((a, r) => a + num(r.v.amount), 0);
   copyText(`Late cancel / no-show final list${s.day !== 'all' ? ' · ' + longDate(s.day) : ''}\n\n` + sec('✅ CHARGE', 'charge') + sec('⚠️ CHECK FIRST', 'check') + sec('➖ NO FEE', 'nofee') + `Total to charge: ${money(total) || '$0'}`, 'Final list', btn);
+}
+
+/* =========================================================
+   3. FEES · Mindbody "Late Cancel / No Show" screen
+   From a screenshot (read on this device with OCR) or from
+   text copied off the screen. Columns: Name · Date and time ·
+   Pricing option · Membership · Cancellation time · Instances ·
+   Exemptions · Fees · Tax · Fee type.
+   ========================================================= */
+function loadTess() {
+  if (window.Tesseract) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    s.onload = res; s.onerror = () => rej(new Error('Could not load the screenshot reader. Check your internet, or copy and paste the table text instead.'));
+    document.head.appendChild(s);
+  });
+}
+/* enlarge + greyscale: small screen text reads far better at 2-3x */
+async function prepImage(blob) {
+  const img = await createImageBitmap(blob);
+  const k = Math.min(3, Math.max(2, 2400 / img.width));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.filter = 'grayscale(1) contrast(1.15)'; g.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+function parseScreen(text) {
+  const t = String(text || '').replace(/…/g, '...').replace(/\|\s*/g, '| ').replace(/\s+/g, ' ');
+  // Name (words start with a capital and contain lowercase, so header words like "FEE TYPE" are skipped)
+  // · class date/time · pricing + membership · cancel date/time · instances · exemptions · fee · tax · fee type
+  const re = /((?:[A-Z][a-z'’][A-Za-z'’-]*|[A-Z]'[A-Z][A-Za-z-]*)(?:\s+(?:[A-Z][a-z'’][A-Za-z'’-]*|[A-Z]'[A-Z][A-Za-z-]*|van|de|da|del|von|le|la|di)){0,3})\s+(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4}),?\s+(\d{1,2})[:.](\d{2})\s*([aApP])\.?\s*[mM]\s+(.*?)\s+(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4}),?\s+(\d{1,2})[:.](\d{2})\s*([aApP])\.?\s*[mM]\s+(\d+)\s+\[?(\d+)\]?\s+\$?\s*([\d.,]+)\s+\S*\s+(?:\S{1,4}\s+)?([Ll]ate\s*[Cc]ancel|[Nn]o[\s\-–]*[Ss]how)/g;
+  const ymd = (d, m, y) => y + '-' + pad2(+m) + '-' + pad2(+d);
+  const hm = (h, m, ap) => { h = +h; ap = ap.toLowerCase(); if (ap === 'p' && h < 12) h += 12; if (ap === 'a' && h === 12) h = 0; return pad2(h) + ':' + m; };
+  const out = []; let m;
+  while ((m = re.exec(t))) {
+    const mid = m[8].trim();
+    let pricing = '', membership = mid;
+    const cut = mid.search(/\.\.\.|—|\s-\s/);
+    if (cut >= 0) { pricing = mid.slice(0, cut).replace(/[—-]\s*$/, '').trim(); membership = mid.slice(cut).replace(/^(\.\.\.|—|\s-\s)\s*/, '').trim(); }
+    let fee = m[17].replace(/,/g, ''); if (/^\d{3,4}$/.test(fee) && !fee.includes('.')) fee = (+fee / 100).toFixed(2);   // OCR "1000" → 10.00
+    out.push({ client: m[1].trim().replace(/^(name|tax|fee type)\s+/i, ''), classDate: ymd(m[2], m[3], m[4]), classTime: hm(m[5], m[6], m[7]), pricing, membership,
+      cancelDate: ymd(m[9], m[10], m[11]), cancelTime: hm(m[12], m[13], m[14]), instances: m[15], exemptions: m[16], fee,
+      status: /late/i.test(m[18]) ? 'Late Cancel' : 'No Show' });
+  }
+  return out;
+}
+let SCR = [];
+function openScreenImport() {
+  SCR = [];
+  openModal(`${modalHead('Late Cancel / No Show screen')}
+    <div class="small muted" style="margin-top:6px">In Mindbody open <b>Settings → Clients → No Show / Late Cancel Fees</b>, search, then either:</div>
+    <div class="grid g2" style="margin-top:12px">
+      <div class="card" style="box-shadow:none"><b>Screenshot</b><div class="small muted" style="margin:4px 0 10px">Take a screenshot of the Member Details table (Windows: Win + Shift + S), then press <b>Ctrl + V</b> here, or choose the image file.</div>
+        <label class="btn primary block">${I.up || I.down2} Choose screenshot<input type="file" class="hide" accept="image/*" onchange="scrImage(this.files[0]);this.value=''"></label></div>
+      <div class="card" style="box-shadow:none"><b>Copied text</b><div class="small muted" style="margin:4px 0 10px">Or select the rows in Mindbody, copy them, and paste the text here.</div>
+        <textarea class="input" id="scrText" rows="4" placeholder="Paste the table text…"></textarea></div>
+    </div>
+    <div id="scrMsg" class="small muted" style="margin-top:12px"></div>
+    <div id="scrPrev"></div>
+    <div class="small muted" style="margin-top:8px">Several screens? Add each one before importing. Rows already in the list are merged.</div>
+    ${modalFoot('scrFinish()', 'Import rows')}`, 980);
+  $('scrText').oninput = e => { const rows = parseScreen(e.target.value); scrAdd(rows, rows.length ? '' : 'No rows found yet in the pasted text.'); };
+  const box = document.querySelector('#modal .box');
+  box.addEventListener('paste', e => { const it = [...(e.clipboardData || {}).items || []].find(x => x.type.startsWith('image/')); if (it) { e.preventDefault(); scrImage(it.getAsFile()); } });
+  setTimeout(() => box.focus && box.setAttribute('tabindex', '-1'), 0);
+}
+async function scrImage(file) {
+  if (!file) return;
+  const msg = $('scrMsg');
+  try {
+    msg.textContent = 'Loading the screenshot reader…'; await loadTess();
+    msg.textContent = 'Reading the screenshot… 0%';
+    const canvas = await prepImage(file);
+    const { data } = await Tesseract.recognize(canvas, 'eng', { logger: m => { if (m.status === 'recognizing text' && $('scrMsg')) $('scrMsg').textContent = 'Reading the screenshot… ' + Math.round(m.progress * 100) + '%'; } });
+    const rows = parseScreen(data.text);
+    scrAdd(rows, rows.length ? '' : 'Couldn\'t find any rows in that image. Make sure the whole table row is in the screenshot, from Name to Fee type.');
+  } catch (e) { msg.textContent = e.message || String(e); }
+}
+function scrAdd(rows, note) {
+  const k = r => normName(r.client) + '|' + r.classDate + '|' + r.classTime;
+  rows.forEach(r => { if (!SCR.some(x => k(x) === k(r))) SCR.push(r); });
+  if ($('scrMsg')) $('scrMsg').innerHTML = note ? esc(note) : `<b>${SCR.length}</b> row${SCR.length === 1 ? '' : 's'} ready. Check them against Mindbody and fix anything the reader got wrong.`;
+  const f = (i, key, w, type) => `<input class="input" style="padding:5px 7px;font-size:12.5px;${w ? 'width:' + w + 'px' : ''}" ${type ? 'type="' + type + '"' : ''} value="${esc(SCR[i][key])}" onchange="SCR[${i}].${key}=this.value">`;
+  $('scrPrev').innerHTML = SCR.length ? `<div class="tablewrap" style="margin-top:8px"><table style="min-width:1100px;font-size:12.5px"><tr><th>Name</th><th>Class date</th><th>Time</th><th>Pricing option</th><th>Membership</th><th>Cancelled</th><th>At</th><th>Fee</th><th>Type</th><th></th></tr>
+    ${SCR.map((r, i) => `<tr><td>${f(i, 'client', 150)}</td><td>${f(i, 'classDate', 140, 'date')}</td><td>${f(i, 'classTime', 105, 'time')}</td><td>${f(i, 'pricing', 150)}</td><td>${f(i, 'membership', 160)}</td><td>${f(i, 'cancelDate', 140, 'date')}</td><td>${f(i, 'cancelTime', 105, 'time')}</td><td>${f(i, 'fee', 62)}</td>
+      <td><select class="input" style="padding:5px 7px;font-size:12.5px;width:auto" onchange="SCR[${i}].status=this.value">${['Late Cancel', 'No Show'].map(s => `<option ${r.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
+      <td><button class="icon" onclick="SCR.splice(${i},1);scrAdd([], '')">${I.x}</button></td></tr>`).join('')}</table></div>` : '';
+}
+function scrFinish() {
+  if (!SCR.length) return toast('Add a screenshot or paste the table first');
+  const s = impState(); let added = 0, merged = 0;
+  SCR.forEach(r => {
+    const same = x => normName(x.client) === normName(r.client) && x.classDate === r.classDate && (!x.classTime || x.classTime === r.classTime);
+    const ex = s.rows.find(same);
+    if (ex) {
+      Object.assign(ex, { classTime: ex.classTime || r.classTime, membership: r.membership || ex.membership, pricing: r.pricing || ex.pricing, fee: r.fee, status: r.status, cancelDate: ex.cancelDate || r.cancelDate, cancelTime: ex.cancelTime || r.cancelTime });
+      if (!String(ex.source).includes('screen')) ex.source += '+screen';
+      merged++;
+    } else { s.rows.push(Object.assign({ id: uid(), override: '', className: '', email: '', cancelledBy: '', source: 'screen' }, r)); added++; }
+  });
+  impSave(); closeModal();
+  const days = [...new Set(SCR.map(r => r.classDate))].sort(); s.day = days.length === 1 ? days[0] : 'all';
+  toast(`Late Cancel / No Show screen: ${added} new, ${merged} merged`); renderFees();
 }
