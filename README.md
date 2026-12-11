@@ -59,6 +59,15 @@ Do 7 on each device you use. The URL and PIN are saved in that browser only.
 
 > Already connected a Google Sheet? Paste the new `Code.gs` into Apps Script and deploy a **New version** so the Attendance, Fees and Fee Rules tabs work.
 
+## Importing from Mindbody (Excel or CSV)
+
+- **Attendance → Import Excel / CSV:** load the day's bookings or the missing sign-ins export. Anyone without a sign-in shows as **No sign-in** so you can chase the instructors.
+- **Fees → Import from Mindbody:** load the **cancellation report** and the **no-show / late-cancel list**. The final list puts everyone into:
+  - **Charge:** cancelled less than 2 hours before class, or a no-show (amount from Memberships & fees)
+  - **No fee:** cancelled 2+ hours before, signed in on the attendance check, or no fee for their membership
+  - **Check first:** missing class or cancel time, unknown membership, or a no-show who is still a missing sign-in
+- Then click **Add to charge list**. Imported rows stay in this browser; the charge list is saved to your Google Sheet.
+
 ## Security
 
 - The repo is public, but it only holds the app's code. No studio content, data, URL or PIN is in it. Never upload backups or the starter-content file here.
