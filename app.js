@@ -134,11 +134,79 @@ function normalise(t, r) {
   return r;
 }
 
+/* ---------- Google Sheet sync safety net ----------
+   If a save to the Sheet fails, NOTHING on screen is thrown away: the change is
+   queued in this browser (kwc_pending), shown in a banner, and retried.
+   Fee and attendance rows are also shadowed here, so columns an older Code.gs
+   doesn't have yet are not lost on reload. */
+const PEND_KEY = 'kwc_pending', SHADOW_KEY = 'kwc_shadow', SHADOWED = ['fees', 'attendance'];
+const Sync = {
+  list: () => recall(PEND_KEY) || [],
+  set: l => store(PEND_KEY, l),
+  err: () => recall('kwc_syncerr') || '',
+  oldScript: false,
+  async send(op) {
+    if (op.op === 'upsertMany') return api('upsertMany', { table: op.table, rows: op.rows });
+    if (op.op === 'remove') return api('remove', { table: op.table, id: op.id });
+  },
+  async save(op) {
+    if (this.list().length) { this.set(this.list().concat([op])); return this.flush(true); }   // keep the order
+    try { await this.send(op); } catch (e) { this.set(this.list().concat([op])); this.fail(e); }
+  },
+  async flush(quiet) {
+    const l = this.list();
+    while (l.length) {
+      try { await this.send(l[0]); l.shift(); this.set(l); }
+      catch (e) { this.fail(e, quiet); return false; }
+    }
+    store('kwc_syncerr', '');
+    return true;
+  },
+  fail(e, quiet) {
+    store('kwc_syncerr', (e && e.message) || String(e));
+    if (!quiet) toast('Not saved to the Google Sheet yet. Your changes are kept here. ' + this.err());
+    const b = document.getElementById('syncBanner'); if (b) b.outerHTML = syncBanner();
+    else { const m = document.querySelector('#main .inner'); if (m) m.insertAdjacentHTML('afterbegin', syncBanner()); }
+  },
+  apply() {   // put queued changes back on top of what the Sheet returned
+    this.list().forEach(op => {
+      if (!DB[op.table]) return;
+      if (op.op === 'upsertMany') op.rows.forEach(r => { const i = DB[op.table].findIndex(x => x.id === r.id); const n = normalise(op.table, r); if (i >= 0) DB[op.table][i] = Object.assign({}, DB[op.table][i], n); else DB[op.table].push(n); });
+      if (op.op === 'remove') DB[op.table] = DB[op.table].filter(x => x.id !== op.id);
+    });
+  },
+  shadow(t, rows) { if (!SHADOWED.includes(t)) return; const s = recall(SHADOW_KEY) || {}; s[t] = s[t] || {}; rows.forEach(r => { s[t][r.id] = r; }); store(SHADOW_KEY, s); },
+  unshadow(t, id) { const s = recall(SHADOW_KEY) || {}; if (s[t] && s[t][id]) { delete s[t][id]; store(SHADOW_KEY, s); } },
+  mergeShadow() {
+    const s = recall(SHADOW_KEY) || {};
+    this.oldScript = DB.fees.length > 0 && DB.fees.every(r => !('source' in r));
+    SHADOWED.forEach(t => (DB[t] || []).forEach(r => { const x = s[t] && s[t][r.id]; if (x) Object.keys(x).forEach(k => { if (r[k] === undefined || r[k] === '') r[k] = x[k]; }); }));
+  },
+};
+async function retrySync(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  const ok = await Sync.flush(true);
+  toast(ok ? 'Saved to the Google Sheet' : 'Still not saved: ' + Sync.err());
+  render();
+}
+function syncBanner() {
+  const n = Sync.list().length;
+  if (!isSheet() || (!n && !Sync.oldScript)) return '<span id="syncBanner"></span>';
+  const err = Sync.err(), script = /unknown table|unknown action|column|appsscript|doPost/i.test(err) || Sync.oldScript;
+  return `<div class="banner" id="syncBanner" style="border-left-color:var(--bad);background:var(--badSoft)">${I.info.replace('<svg', '<svg style="width:18px;flex:none;color:var(--bad)"')}
+    <div style="flex:1">${n ? `<b>${n} change${n === 1 ? '' : 's'} not saved to the Google Sheet yet.</b> They're kept safely in this browser and nothing has been lost.${err ? `<div class="small" style="margin-top:4px">Google Sheet said: <i>${esc(err)}</i></div>` : ''}` : '<b>Your Google Sheet script is an older version.</b> Some fee details are only being kept in this browser.'}
+      ${script ? '<div class="small" style="margin-top:4px">Fix: open Apps Script, paste the latest <b>Code.gs</b> from GitHub, then <b>Deploy → Manage deployments → Edit → New version → Deploy</b>. Then click Retry.</div>' : ''}</div>
+    ${n ? '<button class="btn sm primary" onclick="retrySync(this)">Retry</button>' : ''}</div>`;
+}
+
 const Store = {
   async load() {
     if (isSheet()) {
       const d = await api('listAll');
       TABLES.forEach(t => DB[t] = (d[t] || []).map(r => normalise(t, r)));
+      Sync.mergeShadow();
+      Sync.apply();
+      if (Sync.list().length) Sync.flush(true).then(ok => { if (ok) { toast('Earlier changes saved to the Google Sheet'); render(); } });
     } else {
       const d = recall(DB_KEY);
       if (!d) seed();
@@ -160,7 +228,10 @@ const Store = {
       if (isSheet()) { delete local.password; if (row.password !== '__KEEP__') UI.secrets[row.id] = row.password; }
     }
     if (i >= 0) list[i] = Object.assign({}, list[i], local); else list.push(local);
-    if (isSheet()) { try { await api('upsert', { table: t, row }); } catch (e) { saveFailed(e); } }
+    if (isSheet()) {
+      if (t === 'accounts') { try { await api('upsert', { table: t, row }); } catch (e) { toast('Account not saved to the Google Sheet: ' + (e.message || e) + '. Try again.'); } }
+      else { Sync.shadow(t, [row]); await Sync.save({ op: 'upsertMany', table: t, rows: [row] }); }
+    }
     else this.saveLocal();
     return list.find(x => x.id === row.id);
   },
@@ -168,13 +239,16 @@ const Store = {
     const now = new Date().toISOString();
     rows = rows.map(r => Object.assign({}, r, { id: r.id || uid(), updated: now }));
     rows.forEach(r => { const i = DB[t].findIndex(x => x.id === r.id); const n = normalise(t, r); if (isSheet()) delete n.password; if (i >= 0) DB[t][i] = n; else DB[t].push(n); });
-    if (isSheet()) { try { await api('upsertMany', { table: t, rows }); } catch (e) { saveFailed(e); } }
+    if (isSheet()) {
+      if (t === 'accounts') { try { await api('upsertMany', { table: t, rows }); } catch (e) { toast('Accounts not saved to the Google Sheet: ' + (e.message || e)); } }
+      else { Sync.shadow(t, rows); await Sync.save({ op: 'upsertMany', table: t, rows }); }
+    }
     else this.saveLocal();
     return rows;
   },
   async remove(t, id) {
     DB[t] = DB[t].filter(x => x.id !== id);
-    if (isSheet()) { try { await api('remove', { table: t, id }); } catch (e) { saveFailed(e); } }
+    if (isSheet()) { Sync.unshadow(t, id); await Sync.save({ op: 'remove', table: t, id }); }
     else this.saveLocal();
   },
   async secret(id) {
@@ -184,10 +258,8 @@ const Store = {
     return UI.secrets[id];
   },
 };
-function saveFailed(e) {
-  toast('Not saved: ' + (e.message || e));
-  Store.load().then(render).catch(() => {});
-}
+/* kept for older callers: never reloads (that used to wipe unsaved work) */
+function saveFailed(e) { Sync.fail(e); }
 
 /* Generic starter content, shown the first time the app opens in browser mode.
    KWC's own content is NOT stored here (this repo is public). Load it with
@@ -230,7 +302,7 @@ function render(scrollTop) {
   if (scrollTop) $('main').scrollTop = 0;
 }
 const backBtn = (h, label) => `<a class="btn soft sm back" href="${h}" style="margin-bottom:10px">${I.left} ${label}</a>`;
-const modeBanner = () => isSheet() ? '' : `<div class="banner">${I.info.replace('<svg', '<svg style="width:18px;flex:none;color:var(--tanDk)"')}<div style="flex:1"><b>Saving in this browser only.</b> Connect your Google Sheet so your data is backed up and works on every device.</div><a class="btn sm" href="#/settings">Connect</a></div>`;
+const modeBanner = () => isSheet() ? syncBanner() : `<div class="banner">${I.info.replace('<svg', '<svg style="width:18px;flex:none;color:var(--tanDk)"')}<div style="flex:1"><b>Saving in this browser only.</b> Connect your Google Sheet so your data is backed up and works on every device.</div><a class="btn sm" href="#/settings">Connect</a></div>`;
 
 /* ================= HOME ================= */
 function renderHome() {

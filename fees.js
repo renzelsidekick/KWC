@@ -224,7 +224,24 @@ function renderFees() {
       ${early.length ? `<details class="raw" style="margin-top:14px"><summary>Early cancels, no fee · ${early.length} (cancelled ${H}+ hours before)</summary>
         <div class="tablewrap"><table style="min-width:760px;margin-top:8px"><tbody>${early.map(r => `<tr><td style="white-space:nowrap">${esc(longDT(r.classDate, r.classTime))}</td><td><b style="font-weight:600">${esc(r.client)}</b></td><td class="small">${esc(r.className || '')}</td><td class="small">Cancelled ${esc(longDT(...String(r.cancelledAt).split(' ')))}</td><td class="small muted">${esc(r.i.notice)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`}
     </div>
+    ${pastWeeksHtml()}
   </div>`;
+}
+/* every week that has a final list, newest first, so past weeks stay one click away */
+function pastWeeksHtml() {
+  const F = fState(), weeks = {};
+  DB.fees.forEach(x => { const i = feeInfo(x); if (!i.final) return; const w = weekRange(x.classDate)[0]; (weeks[w] = weeks[w] || []).push(Object.assign({ i }, x)); });
+  const keys = Object.keys(weeks).sort().reverse();
+  if (!keys.length) return '';
+  return `<div class="card mt"><h3>${I.cal} Past weeks</h3>
+    <div class="small muted" style="margin-top:2px">Every week you've worked. Open one to see its final list and invoices again, or download it for Excel.</div>
+    <div class="tablewrap" style="margin-top:10px"><table style="min-width:760px"><thead><tr><th>Week</th><th>On final list</th><th>Still to charge</th><th>Charged</th><th>Not charging</th><th>Invoices sent</th><th></th></tr></thead><tbody>
+    ${keys.map(w => { const l = weeks[w], to = l.filter(r => r.status !== 'Charged' && r.status !== 'Waived'), ch = l.filter(r => r.status === 'Charged');
+      return `<tr${w === F.from ? ' style="background:var(--soft)"' : ''}><td style="white-space:nowrap"><b>${esc(shortDate(w))} – ${esc(shortDate(addDays(w, 6)))}</b>${w === F.from ? ' <span class="pill">Showing</span>' : ''}</td>
+        <td>${l.length}</td><td>${to.length ? `<span class="pill warn">${to.length} · ${esc(money(to.reduce((s, r) => s + num(r.i.amount), 0)) || '$0')}</span>` : '<span class="pill ok">Done</span>'}</td>
+        <td>${ch.length} · ${esc(money(ch.reduce((s, r) => s + num(r.i.amount), 0)) || '$0')}</td><td>${l.filter(r => r.status === 'Waived').length}</td><td>${l.filter(r => bool(r.invoiced)).length}/${l.filter(r => r.status !== 'Waived').length}</td>
+        <td style="white-space:nowrap;text-align:right"><button class="btn sm" onclick="UI.fee.from='${w}';UI.fee.to='${addDays(w, 6)}';renderFees();$('main').scrollTop=0">Open</button> <button class="btn sm" onclick="exportFeesCsv('${w}')">${I.down2} Excel</button></td></tr>`; }).join('')}
+    </tbody></table></div></div>`;
 }
 function feeRow(r) {
   const i = r.i, id = jsq(r.id), [cd, ct] = String(r.cancelledAt || '').split(' ');
@@ -311,8 +328,8 @@ function copyFinal(btn) {
   }).join('\n') + `\n\nTotal to charge: ${money(list.reduce((s, r) => s + num(r.i.amount), 0))}` : 'Nobody to charge.');
   copyText(text, 'Final list', btn);
 }
-function exportFeesCsv() {
-  const F = fState();
+function exportFeesCsv(week) {
+  const F = week ? { from: week, to: addDays(week, 6) } : fState();
   const head = ['Class date', 'Class time', 'Client', 'Class', 'Teacher', 'Cancelled date', 'Cancelled time', 'Notice', 'What happened', 'On Cancellations', 'On fee list', 'Membership', 'Pricing option', 'Fee', 'Status', 'Invoice sent', 'Notes / flags'];
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   const rows = DB.fees.filter(x => x.classDate >= F.from && x.classDate <= F.to).map(x => Object.assign({ i: feeInfo(x) }, x)).filter(r => r.i.final)
