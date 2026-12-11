@@ -13,7 +13,10 @@ const PEND_KEY = 'kwc_contactlog_pending_v1';   // queued Sheet saves
 const MIG_KEY = 'kwc_contactlog_migrated_v1';   // browser entries already copied to the Sheet
 const STAFF_KEY = 'kwc_contactlog_staff_v1';
 
-const REASONS = ['Follow-up', 'Membership offer', 'New leads offer', 'Orientation confirmation', 'Failed payment'];
+// Starting reasons. Fixed ids so two computers setting up at once don't make duplicates.
+const DEFAULT_REASONS = [['r-followup', 'Follow-up'], ['r-membership', 'Membership offer'], ['r-leads', 'New leads offer'], ['r-orientation', 'Orientation confirmation'], ['r-payment', 'Failed payment']]
+  .map(([id, name], i) => ({ id, name, order: i + 1 }));
+const REASON_KEY = 'kwc_contactlog_reasons_v1';
 const STATUSES = [
   { id: 'replied', label: 'Replied', color: 'var(--ok)' },
   { id: 'awaiting', label: 'Awaiting reply', color: 'var(--warn)' },
@@ -64,6 +67,7 @@ function dayWord(d) {
 /* ---------- state ---------- */
 const S = {
   log: readJSON(KEY, []),
+  reasonList: readJSON(REASON_KEY, null) || DEFAULT_REASONS.slice(),
   staff: readJSON(STAFF_KEY, []),
   date: today(),          // selected day, or 'all'
   status: '', reason: '', by: '', q: '',
@@ -91,7 +95,7 @@ const Sync = {
   busy: false,
   list: () => readJSON(PEND_KEY, []),
   set: l => writeJSON(PEND_KEY, l),
-  send: op => op.op === 'remove' ? api('remove', { table: 'contacts', id: op.id }) : api('upsertMany', { table: 'contacts', rows: op.rows }),
+  send: op => op.op === 'remove' ? api('remove', { table: op.table || 'contacts', id: op.id }) : api('upsertMany', { table: op.table || 'contacts', rows: op.rows }),
   async save(op) {
     if (!isSheet()) return;
     this.set(this.list().concat([op]));
@@ -113,11 +117,19 @@ const Sync = {
   fail(e) { this.state = 'error'; this.err = String((e && e.message) || e).replace(/\.$/, ''); renderSync(); },
   apply() {           // put changes not yet saved back on top of what the Sheet returned
     this.list().forEach(op => {
+      if (op.table === 'contactreasons') {
+        if (op.op === 'remove') S.reasonList = S.reasonList.filter(x => x.id !== op.id);
+        else op.rows.forEach(r => { const n = reasonFromRow(r), i = S.reasonList.findIndex(x => x.id === n.id); if (i >= 0) S.reasonList[i] = n; else S.reasonList.push(n); });
+        return;
+      }
       if (op.op === 'remove') S.log = S.log.filter(x => x.id !== op.id);
       else op.rows.forEach(r => { const n = fromRow(r), i = S.log.findIndex(x => x.id === n.id); if (i >= 0) S.log[i] = n; else S.log.push(n); });
     });
   },
 };
+const reasonFromRow = r => ({ id: r.id, name: String(r.name || '').trim(), order: Number(r.order) || 99 });
+const reasons = () => S.reasonList.slice().sort((a, b) => a.order - b.order).map(r => r.name).filter(Boolean);
+function saveReasons(rows) { writeJSON(REASON_KEY, S.reasonList); return rows && Sync.save({ op: 'upsertMany', table: 'contactreasons', rows: rows.map(r => ({ ...r, updated: new Date().toISOString() })) }); }
 function upsertEntries(list) { save(); return Sync.save({ op: 'upsertMany', rows: list.map(toRow) }); }
 function removeEntry(id) { save(); return Sync.save({ op: 'remove', id }); }
 
@@ -126,7 +138,10 @@ async function loadSheet(quiet) {
   if (Sync.busy) return;
   if (!quiet) { Sync.state = 'loading'; renderSync(); }
   try {
-    const rows = await api('list', { table: 'contacts' });
+    const [rows, rrows] = await Promise.all([api('list', { table: 'contacts' }), api('list', { table: 'contactreasons' })]);
+    const rs = rrows.map(reasonFromRow).filter(r => r.id && r.name);
+    if (rs.length) S.reasonList = rs;
+    else if (!Sync.list().some(op => op.table === 'contactreasons')) Sync.set(Sync.list().concat([{ op: 'upsertMany', table: 'contactreasons', rows: S.reasonList.map(r => ({ ...r, updated: new Date().toISOString() })) }]));
     const sheet = rows.map(fromRow).filter(e => e.id && e.date);
     if (!localStorage.getItem(MIG_KEY)) {            // first time on the Sheet: copy this browser's contacts up
       const have = new Set(sheet.map(e => e.id)), extra = S.log.filter(e => !have.has(e.id));
@@ -135,7 +150,7 @@ async function loadSheet(quiet) {
     }
     S.log = sheet;
     Sync.apply();
-    save();
+    save(); writeJSON(REASON_KEY, S.reasonList);
     Sync.state = 'ok'; Sync.err = '';
     if (Sync.list().length) await Sync.flush();
   } catch (e) { Sync.fail(e); }
@@ -169,6 +184,7 @@ function rememberStaff(n) {
 }
 function matchReason(t) {
   const n = norm(t); if (!n) return '';
+  const own = reasons().find(r => norm(r) === n); if (own) return own;
   if (/lead|newlink/.test(n)) return 'New leads offer';
   if (/member/.test(n)) return 'Membership offer';
   if (/orient/.test(n)) return 'Orientation confirmation';
@@ -237,10 +253,10 @@ function render() {
   </div>
 
   <div class="card mt">
-    <div class="card-h"><h3>By reason</h3><span class="muted small">Click a reason to filter</span></div>
-    <div class="bars">${REASONS.map(r => {
-      const n = day.filter(e => e.reason === r).length, mx = Math.max(1, ...REASONS.map(x => day.filter(e => e.reason === x).length));
-      return `<a class="bar" onclick="setReason('${r}')" style="${S.reason === r ? 'background:var(--mist)' : ''}"><span class="n">${r}</span><span class="track"><span class="fill" style="width:${n / mx * 100}%"></span></span><span class="val"><b>${n}</b></span></a>`;
+    <div class="card-h"><h3>By reason</h3><span class="muted small">Click a reason to filter · <a href="#" onclick="openReasons();return false">Add or edit reasons</a></span></div>
+    <div class="bars">${allReasons(day).map(r => {
+      const n = day.filter(e => e.reason === r).length, mx = Math.max(1, ...allReasons(day).map(x => day.filter(e => e.reason === x).length));
+      return `<a class="bar" data-r="${esc(r)}" onclick="setReason(this.dataset.r)" style="${S.reason === r ? 'background:var(--mist)' : ''}"><span class="n">${esc(r)}</span><span class="track"><span class="fill" style="width:${n / mx * 100}%"></span></span><span class="val"><b>${n}</b></span></a>`;
     }).join('')}</div>
   </div>
 
@@ -251,7 +267,7 @@ function render() {
     </div></div>
   <div class="toolbar">
     <div class="search">${SEARCH}<input class="input" id="q" placeholder="Search client, staff or notes" value="${esc(S.q)}" oninput="S.q=this.value;refreshTable()"></div>
-    <select class="select" onchange="S.reason=this.value;render()"><option value="">All reasons</option>${REASONS.map(r => `<option ${S.reason === r ? 'selected' : ''}>${r}</option>`).join('')}</select>
+    <select class="select" onchange="S.reason=this.value;render()"><option value="">All reasons</option>${allReasons(S.log).map(r => `<option value="${esc(r)}" ${S.reason === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select>
     <select class="select" onchange="S.status=this.value;render()"><option value="">All statuses</option>${STATUSES.map(s => `<option value="${s.id}" ${S.status === s.id ? 'selected' : ''}>${s.label}</option>`).join('')}</select>
     <select class="select" onchange="S.by=this.value;render()"><option value="">Everyone</option>${byStaff.map(b => `<option ${S.by === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
     ${S.status || S.reason || S.by || S.q ? `<button class="btn ghost" onclick="clearFilters()">Clear filters</button>` : ''}
@@ -295,23 +311,24 @@ function quickStatus(id, v) {
 }
 
 /* ---------- add / edit drawer ---------- */
-function openEntry(id) {
+function openEntry(id, draft) {
   const e = id ? S.log.find(x => x.id === id) : null;
   const d = e || { date: S.date === 'all' ? today() : S.date, at: new Date().toTimeString().slice(0, 5), client: '', by: S.staff.length === 1 ? S.staff[0] : (localStorage.getItem('kwc_contactlog_lastby') || ''), reason: '', status: 'awaiting', notes: '' };
+  const d2 = draft ? Object.assign({}, d, draft) : d;
   $('#drawerIn').innerHTML = `
   <div class="d-head"><button class="close" onclick="closeEntry()" aria-label="Close">×</button>
     <div class="eyebrow">${e ? 'Edit contact' : 'New contact'}</div><h2>${e ? esc(e.client) : 'Log a contact'}</h2></div>
-  <form class="d-body form" id="ef" onsubmit="saveEntry(event,'${e ? e.id : ''}')">
-    <label class="f">Client name<input class="input" name="client" required value="${esc(d.client)}" placeholder="e.g. Jane Smith" autocomplete="off"></label>
-    <label class="f">Contacted by<input class="input" name="by" required value="${esc(d.by)}" list="staffList" placeholder="Your name" autocomplete="off">
+  <form class="d-body form" id="ef" data-id="${e ? e.id : ''}" onsubmit="saveEntry(event,'${e ? e.id : ''}')">
+    <label class="f">Client name<input class="input" name="client" required value="${esc(d2.client)}" placeholder="e.g. Jane Smith" autocomplete="off"></label>
+    <label class="f">Contacted by<input class="input" name="by" required value="${esc(d2.by)}" list="staffList" placeholder="Your name" autocomplete="off">
       <datalist id="staffList">${S.staff.map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>
     <div class="row2">
-      <label class="f">Date<input class="input" type="date" name="date" required value="${d.date}"></label>
-      <label class="f">Time (optional)<input class="input" type="time" name="at" value="${esc(d.at || '')}"></label>
+      <label class="f">Date<input class="input" type="date" name="date" required value="${d2.date}"></label>
+      <label class="f">Time (optional)<input class="input" type="time" name="at" value="${esc(d2.at || '')}"></label>
     </div>
-    <div class="f"><span class="lbl">Reason for contact</span><div class="opts">${[...new Set([...REASONS, d.reason].filter(Boolean))].map(r => `<label><input type="radio" name="reason" value="${esc(r)}" required ${d.reason === r ? 'checked' : ''}><span>${esc(r)}</span></label>`).join('')}</div></div>
-    <div class="f"><span class="lbl">Status</span><div class="opts">${STATUSES.map(s => `<label><input type="radio" name="status" value="${s.id}" ${d.status === s.id ? 'checked' : ''}><span>${s.label}</span></label>`).join('')}</div></div>
-    <label class="f">Notes<textarea class="note" name="notes" placeholder="What was said, next step…">${esc(d.notes)}</textarea></label>
+    <div class="f"><span class="lbl">Reason for contact <a href="#" style="text-transform:none;letter-spacing:0;font-weight:500;margin-left:6px" onclick="openReasons();return false">Add or edit</a></span><div class="opts">${[...new Set([...reasons(), d2.reason].filter(Boolean))].map(r => `<label><input type="radio" name="reason" value="${esc(r)}" required ${d2.reason === r ? 'checked' : ''}><span>${esc(r)}</span></label>`).join('')}</div></div>
+    <div class="f"><span class="lbl">Status</span><div class="opts">${STATUSES.map(s => `<label><input type="radio" name="status" value="${s.id}" ${d2.status === s.id ? 'checked' : ''}><span>${s.label}</span></label>`).join('')}</div></div>
+    <label class="f">Notes<textarea class="note" name="notes" placeholder="What was said, next step…">${esc(d2.notes)}</textarea></label>
     <div class="f-acts">
       ${e ? `<button type="button" class="btn danger" onclick="delEntry('${e.id}')">Delete</button>` : '<span></span>'}
       <div style="display:flex;gap:8px">${e ? '' : `<button type="submit" class="btn" name="again" value="1">Save & add another</button>`}<button type="submit" class="btn navy">Save</button></div>
@@ -320,7 +337,7 @@ function openEntry(id) {
   $('#drawer').classList.add('on'); $('#scrim').classList.add('on'); $('#drawer').setAttribute('aria-hidden', 'false');
   setTimeout(() => $('#ef [name=client]').focus(), 250);
 }
-function closeEntry() { $('#drawer').classList.remove('on'); $('#scrim').classList.remove('on'); $('#drawer').setAttribute('aria-hidden', 'true'); }
+function closeEntry() { reasonsFrom = null; $('#drawer').classList.remove('on'); $('#scrim').classList.remove('on'); $('#drawer').setAttribute('aria-hidden', 'true'); }
 function saveEntry(ev, id) {
   ev.preventDefault();
   const f = new FormData(ev.target), again = ev.submitter && ev.submitter.name === 'again';
@@ -339,6 +356,78 @@ function delEntry(id) {
   const e = S.log.find(x => x.id === id);
   if (!e || !confirm(`Delete the contact with ${e.client}?`)) return;
   S.log = S.log.filter(x => x.id !== id); removeEntry(id); closeEntry(); render(); toast('Contact deleted');
+}
+
+/* ---------- reasons: add, rename, reorder, delete ---------- */
+const allReasons = list => [...new Set([...reasons(), ...list.map(e => e.reason).filter(Boolean)])];
+let reasonsFrom = null;    // contact being edited when "Add or edit" was clicked from the form
+function openReasons() {
+  const f = $('#ef'); if (f) reasonsFrom = { id: f.getAttribute('data-id') || '', draft: Object.fromEntries(new FormData(f)) };
+  const list = S.reasonList.slice().sort((a, b) => a.order - b.order);
+  $('#drawerIn').innerHTML = `
+  <div class="d-head"><button class="close" onclick="${reasonsFrom ? 'backToEntry()' : 'closeEntry()'}" aria-label="Close">×</button>
+    <div class="eyebrow">Contact log</div><h2>Reasons for contact</h2>
+    <div class="small" style="color:#C9D1E0">Renaming a reason also updates every contact that uses it.</div></div>
+  <div class="d-body">
+    <div class="rlist">${list.map((r, i) => {
+      const n = S.log.filter(e => e.reason === r.name).length;
+      return `<div class="rrow">
+        <div class="rmove"><button class="btn sm ghost" title="Move up" ${i ? '' : 'disabled'} onclick="moveReason('${r.id}',-1)">↑</button><button class="btn sm ghost" title="Move down" ${i < list.length - 1 ? '' : 'disabled'} onclick="moveReason('${r.id}',1)">↓</button></div>
+        <input class="input" value="${esc(r.name)}" aria-label="Reason name" onkeydown="if(event.key==='Enter')this.blur()" onchange="renameReason('${r.id}',this.value,this)">
+        <span class="muted small" title="Contacts using this reason">${n}</span>
+        <button class="btn sm danger" onclick="deleteReason('${r.id}')">Delete</button></div>`;
+    }).join('') || '<p class="muted">No reasons yet. Add one below.</p>'}</div>
+    <form class="radd" onsubmit="addReason(event)">
+      <input class="input" name="name" placeholder="New reason, e.g. Birthday message" required autocomplete="off">
+      <button class="btn navy" type="submit">Add reason</button>
+    </form>
+    ${reasonsFrom ? `<div class="f-acts"><span></span><button class="btn" onclick="backToEntry()">← Back to the contact</button></div>` : ''}
+  </div>`;
+  $('#drawer').classList.add('on'); $('#scrim').classList.add('on'); $('#drawer').setAttribute('aria-hidden', 'false');
+}
+function backToEntry() {
+  const b = reasonsFrom; reasonsFrom = null;
+  if (!b) return closeEntry();
+  openEntry(b.id || undefined, b.draft);
+}
+function addReason(ev) {
+  ev.preventDefault();
+  const name = ev.target.name.value.trim(); if (!name) return;
+  if (reasons().some(r => r.toLowerCase() === name.toLowerCase())) { toast('That reason is already on the list.'); return; }
+  const r = { id: uid(), name, order: Math.max(0, ...S.reasonList.map(x => x.order)) + 1 };
+  S.reasonList.push(r); saveReasons([r]);
+  if (reasonsFrom) reasonsFrom.draft.reason = name;
+  openReasons(); render(); toast(`Added "${name}"`);
+  setTimeout(() => { const i = $('.radd input'); if (i) i.focus(); }, 50);
+}
+function renameReason(id, name, input) {
+  const r = S.reasonList.find(x => x.id === id); name = name.trim();
+  if (!r || name === r.name) return;
+  if (!name) { input.value = r.name; toast('A reason needs a name. Use Delete to remove it.'); return; }
+  if (S.reasonList.some(x => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) { input.value = r.name; toast('That reason is already on the list.'); return; }
+  const old = r.name, now = new Date().toISOString();
+  r.name = name; saveReasons([r]);
+  const hit = S.log.filter(e => e.reason === old); hit.forEach(e => { e.reason = name; e.updated = now; });
+  if (hit.length) upsertEntries(hit);
+  if (S.reason === old) S.reason = name;
+  if (reasonsFrom && reasonsFrom.draft.reason === old) reasonsFrom.draft.reason = name;
+  openReasons(); render();
+  toast(`Renamed to "${name}"${hit.length ? ` and updated ${hit.length} contact${hit.length === 1 ? '' : 's'}` : ''}`);
+}
+function moveReason(id, dir) {
+  const list = S.reasonList.slice().sort((a, b) => a.order - b.order), i = list.findIndex(x => x.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  list.forEach((r, k) => { r.order = k + 1; });
+  saveReasons(list); openReasons(); render();
+}
+function deleteReason(id) {
+  const r = S.reasonList.find(x => x.id === id); if (!r) return;
+  const n = S.log.filter(e => e.reason === r.name).length;
+  if (!confirm(`Delete the reason "${r.name}"?` + (n ? `\n\n${n} contact${n === 1 ? '' : 's'} already use it. They keep "${r.name}" as their reason; it just won't be offered for new contacts.` : ''))) return;
+  S.reasonList = S.reasonList.filter(x => x.id !== id); saveReasons();
+  Sync.save({ op: 'remove', table: 'contactreasons', id });
+  openReasons(); render(); toast(`Deleted "${r.name}"`);
 }
 
 /* ---------- Excel ---------- */
@@ -387,6 +476,8 @@ async function importFile(file) {
       if (seen.has(k)) { skipped++; continue; }
       seen.add(k); S.log.push(e); fresh.push(e); rememberStaff(e.by); added++;
     }
+    const known = new Set(reasons()), newR = [...new Set(fresh.map(e => e.reason).filter(r => r && !known.has(r)))];
+    if (newR.length) { const o = Math.max(0, ...S.reasonList.map(r => r.order)); const add = newR.map((name, i) => ({ id: uid(), name, order: o + i + 1 })); S.reasonList.push(...add); saveReasons(add); }
     if (fresh.length) upsertEntries(fresh); render();
     toast(`Imported ${added} contact${added === 1 ? '' : 's'}${skipped ? `, skipped ${skipped} already here` : ''}.`);
   } catch (err) { console.error(err); toast('Could not read that file. Is it an Excel or CSV file?'); }

@@ -78,3 +78,14 @@ tbody tr.empty-row:hover{background:transparent}
 .warn-box{background:var(--bad-s);color:var(--bad)}
 .warn-box .muted{color:var(--bad);opacity:.8}
 @media (max-width:860px){.sync span{display:none}}
+
+/* ---------- reasons editor ---------- */
+.rlist{display:flex;flex-direction:column;gap:8px}
+.rrow{display:grid;grid-template-columns:auto 1fr 28px auto;gap:8px;align-items:center}
+.rrow .input{border-radius:12px;font-weight:500;width:100%}
+.rrow .small{text-align:center}
+.rmove{display:flex;flex-direction:column}
+.rmove .btn{padding:0 8px;line-height:1.2;font-size:13px}
+.rmove .btn:disabled{opacity:.25;cursor:default}
+.radd{display:flex;gap:8px;margin-top:18px;padding-top:18px;border-top:1px solid var(--mist)}
+.radd .input{flex:1;border-radius:12px}

@@ -87,7 +87,8 @@ Open **https://renzelsidekick.github.io/KWC/contactlog/** (or **Contact log** in
 1. Click **Add contact** (or press **N**): client name, who contacted them, date, reason (Follow-up, Membership offer, New leads offer, Orientation confirmation, Failed payment) and status (Replied, Awaiting reply, Follow-up needed, No response).
 2. Use **Yesterday / Today / Tomorrow**, the arrows, or **Pick a date** to see one day. **All dates** shows everything.
 3. Change a status straight from the table. Click a status tile or reason bar to filter.
-4. **Export Excel** downloads what is shown; **Export all** downloads every contact. **Import Excel** loads a file with Date, Client Name, Contacted By, Reason, Status and Notes columns.
+4. **Add or edit reasons** (in the By reason card, or next to Reason in the form): add new reasons, rename them (contacts using the old name are updated), reorder or delete them. Saved in the Sheet's **Contact Reasons** tab when connected.
+5. **Export Excel** downloads what is shown; **Export all** downloads every contact. **Import Excel** loads a file with Date, Client Name, Contacted By, Reason, Status and Notes columns.
 
 **Where contacts are saved:** if KWC Hub is connected to its Google Sheet (Step 3), the contact log uses the same connection and saves to a **Contact Log** tab in that Sheet, so every connected computer sees the same log. The dot next to **Import Excel** shows green when it's saved to the Sheet. Without the Sheet, contacts stay in that browser only. Never upload the Excel files to GitHub.
 

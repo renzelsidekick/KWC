@@ -27,8 +27,9 @@ const TABLES = {
   feerules: ['id', 'membership', 'lateFee', 'noShowFee', 'notes', 'updated'],
   attendance: ['id', 'date', 'classTime', 'className', 'instructor', 'client', 'membership', 'status', 'cancelledAt', 'notes', 'feeId', 'updated'],
   contacts: ['id', 'date', 'at', 'client', 'by', 'reason', 'status', 'notes', 'created', 'updated'],
+  contactreasons: ['id', 'name', 'order', 'updated'],
 };
-const TAB_NAMES = { kb: 'Knowledge', sops: 'SOPs', replies: 'Replies', accounts: 'Accounts', tasks: 'Tasks', logs: 'SOD EOD Log', fees: 'Fees', feerules: 'Fee Rules', attendance: 'Attendance', contacts: 'Contact Log' };
+const TAB_NAMES = { kb: 'Knowledge', sops: 'SOPs', replies: 'Replies', accounts: 'Accounts', tasks: 'Tasks', logs: 'SOD EOD Log', fees: 'Fees', feerules: 'Fee Rules', attendance: 'Attendance', contacts: 'Contact Log', contactreasons: 'Contact Reasons' };
 const HIDDEN = { accounts: true, replies: true };
 
 /* ---------- entry points ---------- */
