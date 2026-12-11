@@ -1,0 +1,311 @@
+/* =====================================================
+   KWC Contact Log
+   Who contacted which client, why, and what happened.
+   Entries are kept in this browser's localStorage only, so client
+   names never reach GitHub. Excel import/export moves them around.
+   ===================================================== */
+'use strict';
+
+const KEY = 'kwc_contactlog_v1';      // [entry]
+const STAFF_KEY = 'kwc_contactlog_staff_v1';
+
+const REASONS = ['Follow-up', 'Membership offer', 'New leads offer', 'Orientation confirmation', 'Failed payment'];
+const STATUSES = [
+  { id: 'replied', label: 'Replied', color: 'var(--ok)' },
+  { id: 'awaiting', label: 'Awaiting reply', color: 'var(--warn)' },
+  { id: 'followup', label: 'Follow-up needed', color: 'var(--bad)' },
+  { id: 'noresp', label: 'No response', color: 'var(--navy-3)' },
+];
+const ST = Object.fromEntries(STATUSES.map(s => [s.id, s]));
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = s => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
+
+function readJSON(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } }
+function writeJSON(k, v) {
+  try { localStorage.setItem(k, JSON.stringify(v)); return true; }
+  catch (e) { toast('This browser is out of space. Export to Excel and delete old entries.'); return false; }
+}
+
+/* ---------- dates ('YYYY-MM-DD') ---------- */
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DOWL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const p2 = n => String(n).padStart(2, '0');
+const ymd = (y, m, d) => y + '-' + p2(m) + '-' + p2(d);
+const utc = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+const addDays = (s, n) => { const d = new Date(utc(s) + n * 864e5); return ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()); };
+const today = () => { const d = new Date(); return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+const fmtLong = s => { const [y, m, d] = s.split('-').map(Number); return DOWL[new Date(utc(s)).getUTCDay()] + ' ' + d + ' ' + MON[m - 1] + ' ' + y; };
+const fmtNum = s => { if (!s) return ''; const [y, m, d] = s.split('-'); return d + '/' + m + '/' + y; };
+const monIdx = t => { const i = MON.findIndex(m => String(t || '').toLowerCase().startsWith(m.toLowerCase())); return i < 0 ? 0 : i + 1; };
+function cellDate(v) {
+  if (v === '' || v == null) return '';
+  if (typeof v === 'number' && v > 1000 && window.XLSX) { const p = XLSX.SSF.parse_date_code(v); return p ? ymd(p.y, p.m, p.d) : ''; }
+  if (v instanceof Date && !isNaN(v)) return ymd(v.getFullYear(), v.getMonth() + 1, v.getDate());
+  const s = String(v).trim(); let m;
+  if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return ymd(+m[1], +m[2], +m[3]);
+  if ((m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/))) return ymd(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2], +m[1]);
+  if ((m = s.match(/(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})/)) && monIdx(m[2])) return ymd(+m[3], monIdx(m[2]), +m[1]);
+  return '';
+}
+function dayWord(d) {
+  const t = today();
+  if (d === t) return 'Today';
+  if (d === addDays(t, -1)) return 'Yesterday';
+  if (d === addDays(t, 1)) return 'Tomorrow';
+  return '';
+}
+
+/* ---------- state ---------- */
+const S = {
+  log: readJSON(KEY, []),
+  staff: readJSON(STAFF_KEY, []),
+  date: today(),          // selected day, or 'all'
+  status: '', reason: '', by: '', q: '',
+  sort: { key: 'time', dir: -1 },
+};
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+function save() { writeJSON(KEY, S.log); }
+function rememberStaff(n) {
+  n = String(n || '').trim(); if (!n) return;
+  if (!S.staff.some(s => s.toLowerCase() === n.toLowerCase())) { S.staff.push(n); S.staff.sort(); writeJSON(STAFF_KEY, S.staff); }
+}
+function matchReason(t) {
+  const n = norm(t); if (!n) return '';
+  if (/lead|newlink/.test(n)) return 'New leads offer';
+  if (/member/.test(n)) return 'Membership offer';
+  if (/orient/.test(n)) return 'Orientation confirmation';
+  if (/fail|payment|declin/.test(n)) return 'Failed payment';
+  if (/follow/.test(n)) return 'Follow-up';
+  return String(t).trim();
+}
+function matchStatus(t) {
+  const n = norm(t);
+  if (/^repl|^result|^answered|^done/.test(n)) return 'replied';
+  if (/await|waiting|pending|sent/.test(n)) return 'awaiting';
+  if (/follow/.test(n)) return 'followup';
+  if (/^no|none|unanswer/.test(n)) return 'noresp';
+  return 'awaiting';
+}
+
+/* ---------- toast ---------- */
+let tt;
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 3200); }
+
+/* ---------- filtering ---------- */
+function onDay() { return S.date === 'all' ? S.log.slice() : S.log.filter(e => e.date === S.date); }
+function filtered() {
+  const q = S.q.toLowerCase();
+  let list = onDay().filter(e =>
+    (!S.status || e.status === S.status) &&
+    (!S.reason || e.reason === S.reason) &&
+    (!S.by || e.by === S.by) &&
+    (!q || [e.client, e.by, e.reason, e.notes].join(' ').toLowerCase().includes(q)));
+  const { key, dir } = S.sort;
+  const val = e => key === 'time' ? (e.date + ' ' + (e.at || '')) : key === 'status' ? STATUSES.findIndex(s => s.id === e.status) : String(e[key] || '').toLowerCase();
+  return list.sort((a, b) => (val(a) > val(b) ? 1 : val(a) < val(b) ? -1 : 0) * dir);
+}
+
+/* ---------- views ---------- */
+function render() {
+  const day = onDay();
+  const word = S.date === 'all' ? '' : dayWord(S.date);
+  const title = S.date === 'all' ? 'All contacts' : (word ? `${word}<em>, ${esc(fmtLong(S.date).replace(/^\w+ /, ''))}</em>` : esc(fmtLong(S.date)));
+  const t = today();
+  const seg = [['Yesterday', addDays(t, -1)], ['Today', t], ['Tomorrow', addDays(t, 1)]];
+  const custom = S.date !== 'all' && !seg.some(s => s[1] === S.date);
+  const counts = Object.fromEntries(STATUSES.map(s => [s.id, day.filter(e => e.status === s.id).length]));
+  const list = filtered();
+  const byStaff = [...new Set(S.log.map(e => e.by).filter(Boolean))].sort();
+
+  $('#main').innerHTML = `
+  <section class="hero"><div class="hero-in">
+    <div class="eyebrow">Contact log</div>
+    <h1>${title}</h1>
+    <p>${day.length ? `${day.length} contact${day.length === 1 ? '' : 's'} logged${S.date === 'all' ? ' in total' : ' for this day'}.` : 'Nothing logged for this day yet.'}</p>
+    <div class="datebar">
+      ${S.date !== 'all' ? `<button class="arrow" title="Previous day" onclick="shiftDay(-1)">‹</button>` : ''}
+      <div class="seg">${seg.map(([l, d]) => `<button class="${S.date === d ? 'on' : ''}" onclick="setDate('${d}')">${l}</button>`).join('')}
+        <button class="${S.date === 'all' ? 'on' : ''}" onclick="setDate('all')">All dates</button></div>
+      ${S.date !== 'all' ? `<button class="arrow" title="Next day" onclick="shiftDay(1)">›</button>` : ''}
+      <label class="pick ${custom ? 'on' : ''}">Pick a date <input type="date" value="${S.date === 'all' ? '' : S.date}" onchange="if(this.value)setDate(this.value)"></label>
+    </div>
+  </div></section>
+
+  <div class="lift grid g4">
+    ${STATUSES.map(s => `<div class="card kpi click ${S.status === s.id ? 'sel' : ''}" onclick="setStatus('${s.id}')" title="Show only ${s.label}">
+      <div class="lbl"><span class="dot" style="background:${s.color}"></span>${s.label}</div>
+      <div class="v">${counts[s.id]}</div>
+      <div class="d">${day.length ? Math.round(counts[s.id] / day.length * 100) + '% of contacts' : '&nbsp;'}</div></div>`).join('')}
+  </div>
+
+  <div class="card mt">
+    <div class="card-h"><h3>By reason</h3><span class="muted small">Click a reason to filter</span></div>
+    <div class="bars">${REASONS.map(r => {
+      const n = day.filter(e => e.reason === r).length, mx = Math.max(1, ...REASONS.map(x => day.filter(e => e.reason === x).length));
+      return `<a class="bar" onclick="setReason('${r}')" style="${S.reason === r ? 'background:var(--mist)' : ''}"><span class="n">${r}</span><span class="track"><span class="fill" style="width:${n / mx * 100}%"></span></span><span class="val"><b>${n}</b></span></a>`;
+    }).join('')}</div>
+  </div>
+
+  <div class="page-h"><div><h2>Contacts</h2><div class="sub">${list.length} shown${S.status || S.reason || S.by || S.q ? ' · filtered' : ''}</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn navy" onclick="exportXlsx(false)" title="Download what is shown as an Excel file">${DL}Export Excel</button>
+      <button class="btn" onclick="exportXlsx(true)" title="Download every contact as an Excel file">${DL}Export all</button>
+    </div></div>
+  <div class="toolbar">
+    <div class="search">${SEARCH}<input class="input" id="q" placeholder="Search client, staff or notes" value="${esc(S.q)}" oninput="S.q=this.value;refreshTable()"></div>
+    <select class="select" onchange="S.reason=this.value;render()"><option value="">All reasons</option>${REASONS.map(r => `<option ${S.reason === r ? 'selected' : ''}>${r}</option>`).join('')}</select>
+    <select class="select" onchange="S.status=this.value;render()"><option value="">All statuses</option>${STATUSES.map(s => `<option value="${s.id}" ${S.status === s.id ? 'selected' : ''}>${s.label}</option>`).join('')}</select>
+    <select class="select" onchange="S.by=this.value;render()"><option value="">Everyone</option>${byStaff.map(b => `<option ${S.by === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
+    ${S.status || S.reason || S.by || S.q ? `<button class="btn ghost" onclick="clearFilters()">Clear filters</button>` : ''}
+  </div>
+  <div class="tbl-wrap" id="tbl">${table(list)}</div>
+  <div class="privacy mt">${LOCK}<div><b>Saved in this browser only.</b> Contacts stay on this computer and are never uploaded to GitHub. Another computer, or clearing browser data, starts empty, so use <b>Export all</b> as a backup and <b>Import Excel</b> to load it elsewhere. <a href="#" onclick="downloadTemplate();return false">Download a blank import template</a>.</div></div>`;
+}
+function refreshTable() { $('#tbl').innerHTML = table(filtered()); }
+
+function table(list) {
+  const showDate = S.date === 'all';
+  const th = (k, l) => `<th class="${S.sort.key === k ? 'sorted' : ''}" onclick="sortBy('${k}')">${l}<span class="ar">${S.sort.key === k ? (S.sort.dir > 0 ? '↑' : '↓') : '↕'}</span></th>`;
+  return `<table><thead><tr>${th('time', showDate ? 'Date' : 'Time')}${th('client', 'Client')}${th('by', 'Contacted by')}${th('reason', 'Reason')}${th('status', 'Status')}<th>Notes</th><th></th></tr></thead><tbody>
+  ${list.length ? list.map(e => `<tr onclick="openEntry('${e.id}')">
+    <td class="muted" style="white-space:nowrap">${showDate ? fmtNum(e.date) + ' ' : ''}${esc(e.at || '')}</td>
+    <td class="nm">${esc(e.client)}</td>
+    <td>${esc(e.by)}</td>
+    <td><span class="reason">${esc(e.reason)}</span></td>
+    <td onclick="event.stopPropagation()"><select class="st ${e.status}" onchange="quickStatus('${e.id}',this.value)" aria-label="Status">${STATUSES.map(s => `<option value="${s.id}" ${e.status === s.id ? 'selected' : ''}>${s.label}</option>`).join('')}</select></td>
+    <td class="trunc muted">${esc(e.notes)}</td>
+    <td class="acts"><button class="btn sm ghost" onclick="event.stopPropagation();openEntry('${e.id}')">Edit</button></td></tr>`).join('')
+    : `<tr class="empty-row"><td colspan="7">No contacts${S.date === 'all' ? '' : ' on this day'}${S.status || S.reason || S.by || S.q ? ' match these filters' : ''}. <a href="#" onclick="openEntry();return false">Add one</a>.</td></tr>`}
+  </tbody></table>`;
+}
+
+/* ---------- actions ---------- */
+function setDate(d) { S.date = d; render(); }
+function shiftDay(n) { S.date = addDays(S.date, n); render(); }
+function setStatus(s) { S.status = S.status === s ? '' : s; render(); }
+function setReason(r) { S.reason = S.reason === r ? '' : r; render(); }
+function clearFilters() { S.status = S.reason = S.by = S.q = ''; render(); }
+function sortBy(k) { S.sort = { key: k, dir: S.sort.key === k ? -S.sort.dir : (k === 'time' ? -1 : 1) }; refreshTable(); }
+function quickStatus(id, v) {
+  const e = S.log.find(x => x.id === id); if (!e) return;
+  e.status = v; e.updated = new Date().toISOString(); save(); render(); toast(`${e.client}: ${ST[v].label}`);
+}
+
+/* ---------- add / edit drawer ---------- */
+function openEntry(id) {
+  const e = id ? S.log.find(x => x.id === id) : null;
+  const d = e || { date: S.date === 'all' ? today() : S.date, at: new Date().toTimeString().slice(0, 5), client: '', by: S.staff.length === 1 ? S.staff[0] : (localStorage.getItem('kwc_contactlog_lastby') || ''), reason: '', status: 'awaiting', notes: '' };
+  $('#drawerIn').innerHTML = `
+  <div class="d-head"><button class="close" onclick="closeEntry()" aria-label="Close">×</button>
+    <div class="eyebrow">${e ? 'Edit contact' : 'New contact'}</div><h2>${e ? esc(e.client) : 'Log a contact'}</h2></div>
+  <form class="d-body form" id="ef" onsubmit="saveEntry(event,'${e ? e.id : ''}')">
+    <label class="f">Client name<input class="input" name="client" required value="${esc(d.client)}" placeholder="e.g. Jane Smith" autocomplete="off"></label>
+    <label class="f">Contacted by<input class="input" name="by" required value="${esc(d.by)}" list="staffList" placeholder="Your name" autocomplete="off">
+      <datalist id="staffList">${S.staff.map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>
+    <div class="row2">
+      <label class="f">Date<input class="input" type="date" name="date" required value="${d.date}"></label>
+      <label class="f">Time (optional)<input class="input" type="time" name="at" value="${esc(d.at || '')}"></label>
+    </div>
+    <div class="f"><span class="lbl">Reason for contact</span><div class="opts">${[...new Set([...REASONS, d.reason].filter(Boolean))].map(r => `<label><input type="radio" name="reason" value="${esc(r)}" required ${d.reason === r ? 'checked' : ''}><span>${esc(r)}</span></label>`).join('')}</div></div>
+    <div class="f"><span class="lbl">Status</span><div class="opts">${STATUSES.map(s => `<label><input type="radio" name="status" value="${s.id}" ${d.status === s.id ? 'checked' : ''}><span>${s.label}</span></label>`).join('')}</div></div>
+    <label class="f">Notes<textarea class="note" name="notes" placeholder="What was said, next step…">${esc(d.notes)}</textarea></label>
+    <div class="f-acts">
+      ${e ? `<button type="button" class="btn danger" onclick="delEntry('${e.id}')">Delete</button>` : '<span></span>'}
+      <div style="display:flex;gap:8px">${e ? '' : `<button type="submit" class="btn" name="again" value="1">Save & add another</button>`}<button type="submit" class="btn navy">Save</button></div>
+    </div>
+  </form>`;
+  $('#drawer').classList.add('on'); $('#scrim').classList.add('on'); $('#drawer').setAttribute('aria-hidden', 'false');
+  setTimeout(() => $('#ef [name=client]').focus(), 250);
+}
+function closeEntry() { $('#drawer').classList.remove('on'); $('#scrim').classList.remove('on'); $('#drawer').setAttribute('aria-hidden', 'true'); }
+function saveEntry(ev, id) {
+  ev.preventDefault();
+  const f = new FormData(ev.target), again = ev.submitter && ev.submitter.name === 'again';
+  const v = { client: f.get('client').trim(), by: f.get('by').trim(), date: f.get('date'), at: f.get('at') || '', reason: f.get('reason'), status: f.get('status') || 'awaiting', notes: f.get('notes').trim(), updated: new Date().toISOString() };
+  if (!v.client || !v.by || !v.date || !v.reason) { toast('Fill in client, contacted by, date and reason.'); return; }
+  if (id) Object.assign(S.log.find(x => x.id === id), v);
+  else S.log.push({ id: uid(), created: v.updated, ...v });
+  rememberStaff(v.by); localStorage.setItem('kwc_contactlog_lastby', v.by);
+  save();
+  if (S.date !== 'all' && v.date !== S.date) toast(`Saved for ${fmtLong(v.date)}`); else toast('Contact saved');
+  render();
+  if (again) openEntry(); else closeEntry();
+}
+function delEntry(id) {
+  const e = S.log.find(x => x.id === id);
+  if (!e || !confirm(`Delete the contact with ${e.client}?`)) return;
+  S.log = S.log.filter(x => x.id !== id); save(); closeEntry(); render(); toast('Contact deleted');
+}
+
+/* ---------- Excel ---------- */
+const HEAD = ['Date', 'Time', 'Client Name', 'Contacted By', 'Reason', 'Status', 'Notes'];
+function rowOf(e) { return [fmtNum(e.date), e.at || '', e.client, e.by, e.reason, ST[e.status].label, e.notes || '']; }
+function writeBook(rows, name) {
+  if (!window.XLSX) { toast('Excel tools are still loading. Try again in a moment.'); return; }
+  const ws = XLSX.utils.aoa_to_sheet([HEAD, ...rows]);
+  ws['!cols'] = [{ wch: 12 }, { wch: 8 }, { wch: 24 }, { wch: 16 }, { wch: 24 }, { wch: 18 }, { wch: 50 }];
+  ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length, c: HEAD.length - 1 } }) };
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Contact Log');
+  XLSX.writeFile(wb, name.replace(/[\\/:*?"<>|]/g, '') + '.xlsx');
+}
+function exportXlsx(all) {
+  const list = all ? S.log.slice().sort((a, b) => (a.date + a.at > b.date + b.at ? 1 : -1)) : filtered();
+  if (!list.length) { toast('Nothing to export.'); return; }
+  const label = all || S.date === 'all' ? 'all dates ' + fmtNum(today()).replace(/\//g, '-') : fmtNum(S.date).replace(/\//g, '-');
+  writeBook(list.map(rowOf), `KWC Contact Log ${label}`);
+}
+function downloadTemplate() { writeBook([[fmtNum(today()), '09:30', 'Example Client', 'Renzel', 'Follow-up', 'Awaiting reply', 'Delete this example row']], 'KWC Contact Log template'); }
+
+async function importFile(file) {
+  if (!window.XLSX) { toast('Excel tools are still loading. Try again in a moment.'); return; }
+  try {
+    const wb = XLSX.read(await file.arrayBuffer(), { cellDates: false });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: true });
+    let hi = -1, map = {};
+    const COLS = [['date', /^date|contact date|when/], ['at', /^time/], ['client', /client|name|member/], ['by', /contacted by|^by$|staff|who/], ['reason', /reason|purpose|type/], ['status', /status|result|outcome/], ['notes', /note|comment/]];
+    for (let i = 0; i < Math.min(rows.length, 15) && hi < 0; i++) {
+      const m = {};
+      rows[i].forEach((h, j) => { const t = String(h).toLowerCase().trim(); const hit = t && COLS.find(([k, re]) => !(k in m) && re.test(t)); if (hit) m[hit[0]] = j; });
+      if ('client' in m && 'date' in m) { hi = i; map = m; }
+    }
+    if (hi < 0) { toast('Could not find "Date" and "Client Name" columns in that file.'); return; }
+    const seen = new Set(S.log.map(e => [e.date, norm(e.client), e.reason, norm(e.by)].join('|')));
+    let added = 0, skipped = 0;
+    for (const r of rows.slice(hi + 1)) {
+      const g = k => k in map ? r[map[k]] : '';
+      const client = String(g('client')).trim(), date = cellDate(g('date'));
+      if (!client || !date) continue;
+      let at = g('at'); if (typeof at === 'number') { const mins = Math.round((at % 1) * 1440); at = p2(Math.floor(mins / 60)) + ':' + p2(mins % 60); }
+      const e = { id: uid(), created: new Date().toISOString(), date, at: String(at || '').trim().slice(0, 5), client, by: String(g('by')).trim(), reason: matchReason(g('reason')) || 'Follow-up', status: matchStatus(g('status')), notes: String(g('notes')).trim() };
+      e.updated = e.created;
+      const k = [e.date, norm(e.client), e.reason, norm(e.by)].join('|');
+      if (seen.has(k)) { skipped++; continue; }
+      seen.add(k); S.log.push(e); rememberStaff(e.by); added++;
+    }
+    save(); render();
+    toast(`Imported ${added} contact${added === 1 ? '' : 's'}${skipped ? `, skipped ${skipped} already here` : ''}.`);
+  } catch (err) { console.error(err); toast('Could not read that file. Is it an Excel or CSV file?'); }
+}
+
+/* ---------- icons ---------- */
+const DL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>';
+const SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
+const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+
+/* ---------- events ---------- */
+$('#addBtn').addEventListener('click', () => openEntry());
+$('#fileIn').addEventListener('change', e => { if (e.target.files[0]) importFile(e.target.files[0]); e.target.value = ''; });
+$('#scrim').addEventListener('click', closeEntry);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeEntry();
+  if (e.key === 'n' && !e.target.closest('input,textarea,select') && !$('#drawer').classList.contains('on')) { e.preventDefault(); openEntry(); }
+});
+let dragN = 0;
+window.addEventListener('dragenter', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { dragN++; $('#drop').classList.add('on'); } });
+window.addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('#drop').classList.remove('on'); } });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { e.preventDefault(); dragN = 0; $('#drop').classList.remove('on'); const f = e.dataTransfer.files[0]; if (f) importFile(f); });
+render();

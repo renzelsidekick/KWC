@@ -80,6 +80,17 @@ Open **https://renzelsidekick.github.io/KWC/redflag/** (or **Red flags** in the 
 
 The Excel is read inside your browser. Client details are saved only in that browser on that computer, never in this repo. Don't upload the Excel files to GitHub.
 
+## Contact log
+
+Open **https://renzelsidekick.github.io/KWC/contactlog/** (or **Contact log** in the KWC Hub menu).
+
+1. Click **Add contact** (or press **N**): client name, who contacted them, date, reason (Follow-up, Membership offer, New leads offer, Orientation confirmation, Failed payment) and status (Replied, Awaiting reply, Follow-up needed, No response).
+2. Use **Yesterday / Today / Tomorrow**, the arrows, or **Pick a date** to see one day. **All dates** shows everything.
+3. Change a status straight from the table. Click a status tile or reason bar to filter.
+4. **Export Excel** downloads what is shown; **Export all** downloads every contact. **Import Excel** loads a file with Date, Client Name, Contacted By, Reason, Status and Notes columns.
+
+Contacts are saved only in that browser. Use **Export all** as a backup and **Import Excel** to move them to another computer. Never upload the Excel files to GitHub.
+
 ## Security
 
 - The repo is public, but it only holds the app's code. No studio content, data, URL or PIN is in it. Never upload backups or the starter-content file here.
@@ -101,4 +112,6 @@ KWC Wallan house style: one colour, navy `#1F2A44`, with light blue-grey `#E3E7E
 | `app.js` | Everything the app does |
 | `attendance.js` | Daily attendance check |
 | `fees.js` | No-show and late-cancel fees |
+| `redflag/` | Monday red flag report |
+| `contactlog/` | Contact log dashboard |
 | `Code.gs` | The Google Sheet connection (goes in Apps Script, not used by GitHub) |
