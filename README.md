@@ -59,14 +59,16 @@ Do 7 on each device you use. The URL and PIN are saved in that browser only.
 
 > Already connected a Google Sheet? Paste the new `Code.gs` into Apps Script and deploy a **New version** so the Attendance, Fees and Fee Rules tabs work.
 
-## Importing from Mindbody (Excel or CSV)
+## No-show & late cancel fees (weekly)
 
-- **Attendance → Import Excel / CSV:** load the day's bookings or the missing sign-ins export. Anyone without a sign-in shows as **No sign-in** so you can chase the instructors.
-- **Fees → Import from Mindbody:** load the **cancellation report** and the **no-show / late-cancel list**. The final list puts everyone into:
-  - **Charge:** cancelled less than 2 hours before class, or a no-show (amount from Memberships & fees)
-  - **No fee:** cancelled 2+ hours before, signed in on the attendance check, or no fee for their membership
-  - **Check first:** missing class or cancel time, unknown membership, or a no-show who is still a missing sign-in
-- Then click **Add to charge list**. Imported rows stay in this browser; the charge list is saved to your Google Sheet.
+Work it each **Tuesday or Wednesday** for the week before. The page opens on last week (Mon–Sun).
+
+1. **Import Cancellations (Excel):** Mindbody → Reports → Cancellations → Excel (.xls). Anyone who cancelled less than 2 hours before class, or after it started, goes on the final list.
+2. **Import fee list (screenshot):** Mindbody → Settings → Clients → No Show / Late Cancel Fees. Screenshot the Member Details table (Win + Shift + S) and paste it with Ctrl + V. Everyone on it goes on the final list. Check the preview, then import.
+3. **Final list:** class date and time, cancellation date and time, notice given, which list(s) they're on, membership and fee. Warnings flag staff, $0 fees, early cancels on Mindbody's list and staff waivers.
+4. **Invoices:** one per client for the week, with each class date/time, cancellation date/time, notice and fee, plus the early-cancel reminder. Copy it, then tick **Invoice sent** and **Charged**.
+
+> Connected to a Google Sheet? Paste the latest `Code.gs` into Apps Script and deploy a **New version** so the new fee columns are saved.
 
 ## Security
 

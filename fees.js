@@ -1,7 +1,11 @@
-/* ================= FEES · no-show and late-cancel =================
-   Loaded before app.js. Uses its helpers ($, esc, DB, Store, cfg, I, ...) at run time.
-   Fee amounts and memberships are studio data, so they live in the Sheet (feerules),
-   not in this public file. */
+/* ================= NO-SHOW & LATE CANCEL FEES · weekly =================
+   Worked once a week (Tue/Wed) for the previous Mon–Sun:
+   1. Import the Mindbody "Cancellations" report (Excel, .xls/.xlsx).
+   2. Import Mindbody's No Show / Late Cancel Fees list as a screenshot.
+   FINAL LIST = everyone who cancelled inside the notice window (or after
+   class started) + everyone on Mindbody's fee list. Then one invoice
+   per client with class date/time, cancel date/time and notice given.
+   Loaded before app.js; helpers come from app.js and imports.js. */
 
 const FEE_TYPES = ['Late cancel', 'No-show'];
 const FEE_STATUS = ['To charge', 'Charged', 'Waived'];
@@ -18,165 +22,6 @@ const ruleFor = m => { const k = String(m || '').trim().toLowerCase(); if (!k) r
 const mins2txt = m => { m = Math.abs(Math.round(m)); const h = Math.floor(m / 60), r = m % 60; return (h ? h + 'h ' : '') + (r || !h ? r + 'm' : '').trim(); };
 const ampm = t => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return ((h % 12) || 12) + ':' + pad2(m) + (h < 12 ? 'am' : 'pm'); };
 
-
-/* Work out the outcome of a booking. Dates/times are studio-local, so plain Date maths is fine. */
-function feeVerdict(c) {
-  const hours = feeHours();
-  if (!c.classDate || !c.classTime) return { kind: 'need', text: 'Enter the class date and time.' };
-  const classAt = new Date(c.classDate + 'T' + c.classTime);
-  const rule = ruleFor(c.membership);
-  const amtOf = type => rule ? (type === 'No-show' ? rule.noShowFee : rule.lateFee) : '';
-  if (c.what === 'noshow') return { kind: 'charge', type: 'No-show', amount: amtOf('No-show'), text: 'No message and did not attend, so this is a <b>no-show</b>.' };
-  if (!c.cancelDate || !c.cancelTime) return { kind: 'need', text: 'Enter when they cancelled or messaged.' };
-  const cancelAt = new Date(c.cancelDate + 'T' + c.cancelTime);
-  const mins = (classAt - cancelAt) / 60000;
-  if (mins < 0) return { kind: 'charge', type: 'No-show', amount: amtOf('No-show'), mins, text: `They cancelled <b>${mins2txt(mins)} after</b> the class started, so treat it as a <b>no-show</b>.` };
-  if (mins >= hours * 60) return { kind: 'ok', mins, text: `They cancelled <b>${mins2txt(mins)} before</b> class. That's at least ${hours} hours, so <b>no fee</b>.` };
-  return { kind: 'charge', type: 'Late cancel', amount: amtOf('Late cancel'), mins, text: `They cancelled only <b>${mins2txt(mins)} before</b> class, inside the ${hours}-hour window, so this is a <b>late cancel</b>.` };
-}
-
-function renderFees() {
-  UI.fee = UI.fee || { filter: 'To charge', q: '', chk: null };
-  const f = UI.fee, t = today();
-  if (!f.chk) f.chk = { client: '', className: '', classDate: t, classTime: '', what: 'cancel', cancelDate: t, cancelTime: '', membership: (DB.feerules[0] || {}).membership || '', notes: '' };
-  const month = t.slice(0, 7);
-  const mRows = DB.fees.filter(x => String(x.classDate || '').startsWith(month));
-  const toCharge = DB.fees.filter(x => x.status === 'To charge');
-  const chargedM = mRows.filter(x => x.status === 'Charged');
-  const q = f.q.trim().toLowerCase();
-  const rows = DB.fees.filter(x => (f.filter === 'All' || x.status === f.filter) && (!q || [x.client, x.className, x.membership, x.notes].join(' ').toLowerCase().includes(q)))
-    .sort((a, b) => String(b.classDate + b.classTime).localeCompare(a.classDate + a.classTime));
-  const c = f.chk;
-  $('main').innerHTML = `<div class="inner" style="max-width:1180px">
-    ${modeBanner()}
-    <div class="hero maroon">
-      <div class="eyebrow">${esc(cfg.studio)} · Booking policy</div>
-      <h1>No-show &amp; <em>late cancel</em></h1>
-      <div class="sub">Clients must cancel or message at least ${feeHours()} hours before class. Otherwise the fee is charged to their membership.</div>
-      <div class="stats">
-        <div><b>${toCharge.length}</b><span>To charge</span></div>
-        <div><b>${chargedM.length}</b><span>Charged this month</span></div>
-        <div><b>${money(chargedM.reduce((s, x) => s + num(x.amount), 0)) || '$0'}</b><span>Charged this month</span></div>
-        <div><b>${mRows.filter(x => x.status === 'Waived').length}</b><span>Waived this month</span></div>
-      </div>
-      <div class="row" style="margin-top:16px">
-        <button class="btn tan" onclick="openFeeRules()">${I.edit} Memberships &amp; fees</button>
-        <button class="btn" onclick="openFeeMsgs()">${I.chat} Client messages</button>
-        <button class="btn" onclick="exportFeesCsv()">${I.down2} Export CSV</button>
-      </div>
-    </div>
-
-    ${DB.feerules.length ? '' : `<div class="banner">${I.info.replace('<svg', '<svg style="width:18px;flex:none"')}<div style="flex:1"><b>Add your memberships and fee amounts first.</b> The checker uses them to fill in the amount to charge.</div><button class="btn sm" onclick="openFeeRules()">Add</button></div>`}
-
-    <div class="grid g-main">
-      <div class="card">
-        <h3>${I.q} Should I charge?</h3>
-        <div class="small muted">Fill in the booking and the checker applies the ${feeHours()}-hour rule.</div>
-        <div class="f2">
-          <div class="field"><label>Client</label><input class="input" id="fcClient" value="${esc(c.client)}" placeholder="First and last name"></div>
-          <div class="field"><label>Class</label><input class="input" id="fcClass" value="${esc(c.className)}" placeholder="e.g. Reformer Flow"></div>
-          <div class="field"><label>Class date</label><input class="input" type="date" id="fcCDate" value="${esc(c.classDate)}"></div>
-          <div class="field"><label>Class time</label><input class="input" type="time" id="fcCTime" value="${esc(c.classTime)}"></div>
-        </div>
-        <div class="field"><label>What happened?</label>
-          <div class="chips">
-            <button class="chip ${c.what === 'cancel' ? 'active' : ''}" onclick="feeChk('what','cancel')">They cancelled or messaged</button>
-            <button class="chip ${c.what === 'noshow' ? 'active' : ''}" onclick="feeChk('what','noshow')">No message, didn't come</button>
-          </div></div>
-        ${c.what === 'cancel' ? `<div class="f2">
-          <div class="field"><label>Cancelled / messaged on</label><input class="input" type="date" id="fcXDate" value="${esc(c.cancelDate)}"></div>
-          <div class="field"><label>At</label><input class="input" type="time" id="fcXTime" value="${esc(c.cancelTime)}"></div></div>` : ''}
-        <div class="f2">
-          <div class="field"><label>Membership</label><select class="input" id="fcMem"><option value="">Pick a membership…</option>${DB.feerules.map(r => `<option ${r.membership === c.membership ? 'selected' : ''}>${esc(r.membership)}</option>`).join('')}</select></div>
-          <div class="field"><label>Notes</label><input class="input" id="fcNotes" value="${esc(c.notes)}" placeholder="Optional"></div>
-        </div>
-        <div id="fcResult" style="margin-top:14px"></div>
-      </div>
-
-      <div class="card">
-        <h3>${I.book} How it works</h3>
-        <div class="prose small" style="margin-top:8px">
-          <p><b>Late cancel:</b> the client cancels or messages <b>less than ${feeHours()} hours</b> before class.</p>
-          <p><b>No-show:</b> the client doesn't come and didn't cancel or message at all. A cancel after the class started also counts as a no-show.</p>
-          <p><b>No fee:</b> the client cancels or messages ${feeHours()} hours or more before class.</p>
-          <p>Fees are charged to the client's <b>membership</b>, using the amount set for that membership.</p>
-        </div>
-        <div class="lbl" style="margin-top:14px">Memberships</div>
-        ${DB.feerules.length ? `<table style="margin-top:6px"><thead><tr><th>Membership</th><th>Late</th><th>No-show</th></tr></thead><tbody>${DB.feerules.map(r => `<tr><td><b>${esc(r.membership)}</b>${r.notes ? `<div class="small muted">${esc(r.notes)}</div>` : ''}</td><td>${esc(money(r.lateFee) || '–')}</td><td>${esc(money(r.noShowFee) || '–')}</td></tr>`).join('')}</tbody></table>` : '<div class="empty small" style="margin-top:6px">None yet.</div>'}
-      </div>
-    </div>
-
-    <div class="card mt">
-      <div class="row between"><h3>${I.list} Charge list</h3>
-        <div class="row"><div class="chips">${[...FEE_STATUS, 'All'].map(s => `<button class="chip ${f.filter === s ? 'active' : ''}" onclick="UI.fee.filter='${s}';renderFees()">${s}${s === 'To charge' && toCharge.length ? ' · ' + toCharge.length : ''}</button>`).join('')}</div>
-        <input class="input" style="width:200px" id="fcQ" placeholder="Search…" value="${esc(f.q)}"></div></div>
-      <div class="tablewrap" style="margin-top:10px"><table style="min-width:900px"><thead><tr><th>Class</th><th>Client</th><th>Type</th><th>Membership</th><th>Amount</th><th>Status</th><th>Notes</th><th></th></tr></thead><tbody>
-      ${rows.length ? rows.map(feeRow).join('') : `<tr><td colspan="8"><div class="empty">Nothing ${f.filter === 'All' ? 'logged' : 'marked "' + esc(f.filter.toLowerCase()) + '"'} yet.</div></td></tr>`}
-      </tbody></table></div>
-    </div>
-  </div>`;
-
-  const bind = (id, key) => { const el = $(id); if (el) el.oninput = el.onchange = () => { UI.fee.chk[key] = el.value; feeResult(); }; };
-  bind('fcClient', 'client'); bind('fcClass', 'className'); bind('fcCDate', 'classDate'); bind('fcCTime', 'classTime');
-  bind('fcXDate', 'cancelDate'); bind('fcXTime', 'cancelTime'); bind('fcMem', 'membership'); bind('fcNotes', 'notes');
-  $('fcQ').oninput = e => { UI.fee.q = e.target.value; const p = e.target.selectionStart; renderFees(); $('fcQ').focus(); $('fcQ').setSelectionRange(p, p); };
-  feeResult();
-}
-
-function feeResult() {
-  const c = UI.fee.chk, v = feeVerdict(c), box = $('fcResult'); if (!box) return;
-  if (v.kind === 'need') { box.innerHTML = `<div class="note-bg small muted" style="padding:12px 14px;border-radius:12px">${v.text}</div>`; return; }
-  if (v.kind === 'ok') { box.innerHTML = `<div style="padding:14px 16px;border-radius:12px;background:var(--okSoft);color:var(--ok)">${I.check.replace('<svg', '<svg style="width:16px;vertical-align:-3px"')} ${v.text}</div>`; return; }
-  const amt = money(v.amount);
-  box.innerHTML = `<div style="padding:14px 16px;border-radius:12px;background:var(--badSoft);color:var(--bad)">
-    <div>${v.text}</div>
-    <div style="margin-top:6px;color:var(--ink)">${c.membership ? (amt ? `Charge <b>${esc(amt)}</b> to their <b>${esc(c.membership)}</b>.` : `No ${esc(v.type.toLowerCase())} amount is set for <b>${esc(c.membership)}</b> yet.`) : 'Pick their membership to see the amount.'}</div></div>
-    <div class="row" style="margin-top:10px"><button class="btn primary" onclick="addFeeFromChecker()">${I.plus} Add to charge list</button><button class="btn" onclick="UI.fee.chk=null;renderFees()">Clear</button></div>`;
-}
-function feeChk(k, v) { UI.fee.chk[k] = v; renderFees(); }
-
-async function addFeeFromChecker() {
-  const c = UI.fee.chk, v = feeVerdict(c);
-  if (v.kind !== 'charge') return;
-  if (!c.client.trim()) { toast('Add the client name'); $('fcClient').focus(); return; }
-  await Store.upsert('fees', {
-    classDate: c.classDate, classTime: c.classTime, client: c.client.trim(), className: c.className.trim(), type: v.type,
-    membership: c.membership, amount: v.amount || '', cancelledAt: c.what === 'cancel' ? c.cancelDate + ' ' + c.cancelTime : '',
-    minutesBefore: v.mins !== undefined ? Math.round(v.mins) : '', status: 'To charge', notes: c.notes, chargedOn: '', createdAt: new Date().toISOString(),
-  });
-  toast(v.type + ' added to the charge list');
-  UI.fee.chk = null; UI.fee.filter = 'To charge'; renderFees();
-}
-
-function feeRow(x) {
-  const pill = x.status === 'Charged' ? 'ok' : x.status === 'Waived' ? '' : 'bad';
-  return `<tr>
-    <td><b>${esc(shortDate(x.classDate))}</b> ${esc(ampm(x.classTime))}<div class="small muted">${esc(x.className || '')}</div></td>
-    <td><b>${esc(x.client)}</b>${x.cancelledAt ? `<div class="small muted">Cancelled ${esc(dmy(String(x.cancelledAt).slice(0, 10)))} ${esc(ampm(String(x.cancelledAt).slice(11, 16)))}${x.minutesBefore !== '' && x.minutesBefore !== undefined ? ' · ' + esc(mins2txt(x.minutesBefore)) + (Number(x.minutesBefore) < 0 ? ' late' : ' before') : ''}</div>` : ''}</td>
-    <td><span class="pill ${x.type === 'No-show' ? 'maroon' : 'tan'}">${esc(x.type)}</span></td>
-    <td>${esc(x.membership || '–')}</td>
-    <td><b>${esc(money(x.amount) || '–')}</b></td>
-    <td><span class="pill ${pill}">${esc(x.status)}</span>${x.chargedOn ? `<div class="small muted">${esc(shortDate(x.chargedOn))}</div>` : ''}</td>
-    <td class="small" style="max-width:220px">${linkify(x.notes || '')}</td>
-    <td class="nowrap" style="text-align:right">
-      ${x.status !== 'Charged' ? `<button class="btn sm primary" onclick="setFeeStatus('${jsq(x.id)}','Charged')">${I.check} Charged</button>` : ''}
-      <button class="btn sm" title="Copy a message for the client" onclick="copyFeeMsg('${jsq(x.id)}',this)">${I.copy} Message</button>
-      ${x.status === 'To charge' ? `<button class="btn sm" onclick="setFeeStatus('${jsq(x.id)}','Waived')">Waive</button>` : `<button class="btn sm" onclick="setFeeStatus('${jsq(x.id)}','To charge')">Undo</button>`}
-      <button class="icon" title="Edit" onclick="openFeeModal('${jsq(x.id)}')">${I.edit}</button>
-      <button class="icon" title="Delete" onclick="deleteFee('${jsq(x.id)}')">${I.trash}</button></td></tr>`;
-}
-
-async function setFeeStatus(id, status) {
-  const x = DB.fees.find(r => r.id === id); if (!x) return;
-  let notes = x.notes || '';
-  if (status === 'Waived') {
-    const why = await askText('Waive this fee?', 'Why is it waived? This is saved in the notes.', 'e.g. First offence, medical reason, manager approved');
-    if (why === null) return;
-    notes = (notes ? notes + '\n' : '') + 'Waived: ' + (why || 'no reason given');
-  }
-  await Store.upsert('fees', Object.assign({}, x, { status, notes, chargedOn: status === 'Charged' ? today() : '' }));
-  toast(status === 'To charge' ? 'Moved back to "To charge"' : 'Marked ' + status.toLowerCase()); renderFees();
-}
 function askText(title, text, ph) {
   return new Promise(res => {
     openModal(`${modalHead(title)}<p class="muted">${esc(text)}</p><input class="input" id="askT" placeholder="${esc(ph || '')}">
@@ -185,11 +30,6 @@ function askText(title, text, ph) {
     $('askYes').onclick = () => { const v = $('askT').value.trim(); closeModal(); res(v); };
     setTimeout(() => $('askT') && $('askT').focus(), 30);
   });
-}
-async function deleteFee(id) {
-  const x = DB.fees.find(r => r.id === id); if (!x) return;
-  if (!(await confirmBox('Delete this entry?', `${x.type} for ${x.client} on ${shortDate(x.classDate)} will be removed.`))) return;
-  await Store.remove('fees', id); renderFees();
 }
 
 function feeMsgText(x) {
@@ -268,9 +108,317 @@ function openFeeMsgs() {
 }
 function saveFeeMsgs() { cfg.feeMsgs = { 'Late cancel': $('fm_l').value, 'No-show': $('fm_n').value }; store(CFG_KEY, cfg); closeModal(); toast('Messages saved'); }
 
+
+const feeStd = () => (cfg.feeDefault !== undefined && String(cfg.feeDefault).trim() !== '') ? cfg.feeDefault : '10';
+const nm = s => String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const hasSrc = (x, s) => String(x.source || '').split('+').includes(s);
+const addSrc = (x, s) => hasSrc(x, s) ? x.source : (x.source ? x.source + '+' + s : s);
+const findFee = r => DB.fees.find(x => nm(x.client) === nm(r.client) && x.classDate === r.classDate && (!x.classTime || !r.classTime || x.classTime === r.classTime));
+const longDT = (d, t) => d ? parseYmd(d).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + (t ? ', ' + ampm(t) : '') : '';
+function fState() {
+  if (!UI.fee || !UI.fee.from) { const lw = weekRange(addDays(today(), -7)); UI.fee = { from: lw[0], to: lw[1], view: 'charge', tab: 'list' }; }
+  return UI.fee;
+}
+
+/* teachers in the Cancellations report ("Tamie S" matches "Tamie Sullivan") */
+function isStaff(name) {
+  const p = nm(name).split(' '); if (p.length < 1 || !p[0]) return false;
+  return [...new Set(DB.fees.map(f => nm(f.teacher)).filter(Boolean))].some(t => {
+    const q = t.split(' '); if (q[0] !== p[0]) return false;
+    if (q.length === 1) return false;
+    const last = q[q.length - 1], pl = p[p.length - 1];
+    return last === pl || (last.length === 1 && pl.startsWith(last));
+  });
+}
+
+/* ---------- what happened, and does it go on the final list ---------- */
+function feeInfo(x) {
+  const H = feeHours(), [cd, ct] = String(x.cancelledAt || '').split(' ');
+  const mins = x.cancelledAt && x.classTime && ct ? (new Date(x.classDate + 'T' + x.classTime) - new Date(cd + 'T' + ct)) / 60000 : NaN;
+  const onList = hasSrc(x, 'list'), fromCx = hasSrc(x, 'cancellations'), manual = !x.source;
+  const breach = !isNaN(mins) && mins < H * 60;
+  let what, notice;
+  if (!isNaN(mins)) {
+    if (mins < 0) { what = 'No-show'; notice = 'Cancelled ' + mins2txt(mins) + ' after class started'; }
+    else if (breach) { what = 'Late cancel'; notice = 'Only ' + mins2txt(mins) + ' notice'; }
+    else { what = onList ? (/no.?show/i.test(x.type) ? 'No-show' : 'Late cancel') : 'Early cancel'; notice = mins2txt(mins) + ' notice (early cancel)'; }
+  } else { what = /late/i.test(x.type) ? 'Late cancel' : 'No-show'; notice = what === 'No-show' ? 'Didn\'t come, no cancellation' : 'No cancellation time recorded'; }
+  const final = breach || onList || (manual && x.status !== 'No fee');
+  const flags = [];
+  if (onList && !isNaN(mins) && !breach) flags.push('On Mindbody\'s list, but cancelled with ' + H + '+ hours notice. Check before charging');
+  if (onList && String(x.amount).trim() !== '' && !num(x.amount)) flags.push('Mindbody shows a $0 fee');
+  if (breach && fromCx && !onList) flags.push('Not on Mindbody\'s fee list. Check their membership before charging');
+  if (breach && /^early/i.test(x.method || '')) flags.push('Marked "early" in Mindbody. Staff may have waived it');
+  if (x.cancelledBy && nm(x.cancelledBy) !== nm(x.client)) flags.push('Cancelled by ' + x.cancelledBy);
+  if (isStaff(x.client)) flags.push('Looks like a staff member (teaches classes). Staff are never charged');
+  const att = DB.attendance.find(a => nm(a.client) === nm(x.client) && a.date === x.classDate && (!a.classTime || a.classTime === x.classTime));
+  if (att && att.status === 'Signed in') flags.push('Signed in on the attendance check');
+  const amount = String(x.amount ?? '').trim() !== '' ? x.amount : feeStd();
+  return { mins, breach, onList, fromCx, final, what, notice, flags, amount, std: String(x.amount ?? '').trim() === '' };
+}
+
+/* ---------- page ---------- */
+function renderFees() {
+  const F = fState(), H = feeHours();
+  const inWeek = x => x.classDate >= F.from && x.classDate <= F.to;
+  const rows = DB.fees.filter(inWeek).map(x => Object.assign({ i: feeInfo(x) }, x))
+    .sort((a, b) => String(a.classDate + a.classTime).localeCompare(b.classDate + b.classTime) || a.client.localeCompare(b.client));
+  const final = rows.filter(r => r.i.final);
+  const toCharge = final.filter(r => r.status !== 'Charged' && r.status !== 'Waived');
+  const charged = final.filter(r => r.status === 'Charged'), waived = final.filter(r => r.status === 'Waived');
+  const early = rows.filter(r => !r.i.final);
+  const nCx = rows.filter(r => hasSrc(r, 'cancellations')).length, nList = rows.filter(r => hasSrc(r, 'list')).length;
+  const total = toCharge.reduce((s, r) => s + num(r.i.amount), 0);
+  const shown = F.view === 'charge' ? toCharge : F.view === 'charged' ? charged : F.view === 'waived' ? waived : final;
+  const isLast = F.from === weekRange(addDays(today(), -7))[0], isThis = F.from === weekRange(today())[0];
+
+  $('main').innerHTML = `<div class="inner" style="max-width:1240px">
+    ${modeBanner()}
+    <div class="hero maroon">
+      <div class="row between" style="align-items:flex-start">
+        <div><div class="eyebrow">${esc(cfg.studio)} · Weekly fees</div>
+          <h1>No-show &amp; <em>late cancel</em></h1>
+          <div class="sub">Clients must cancel at least ${H} hours before class. Work this each Tuesday or Wednesday for the week before.</div></div>
+        <div class="row" style="gap:6px">
+          <button class="btn sm" onclick="feeWeek(-1)" title="Previous week">${I.left}</button>
+          <div style="min-width:210px;text-align:center"><b>${esc(shortDate(F.from))} – ${esc(shortDate(F.to))}</b><div class="small" style="opacity:.75">${isLast ? 'Last week' : isThis ? 'This week' : 'Week of ' + esc(longDate(F.from))}</div></div>
+          <button class="btn sm" onclick="feeWeek(1)" title="Next week">${I.right}</button>
+          ${isLast ? '' : `<button class="btn sm" onclick="UI.fee=null;renderFees()">Last week</button>`}
+        </div>
+      </div>
+      <div class="stats">
+        <div><b>${toCharge.length}</b><span>To charge</span></div>
+        <div><b>${money(total) || '$0'}</b><span>To charge</span></div>
+        <div><b>${charged.length}</b><span>Charged</span></div>
+        <div><b>${waived.length}</b><span>Not charging</span></div>
+        <div><b>${early.length}</b><span>Early cancels</span></div>
+      </div>
+    </div>
+
+    <div class="grid g2 mb">
+      <div class="card"><div class="row between"><h3>${I.down2} 1 · Cancellations report</h3>${nCx ? `<span class="pill ok">${nCx} this week</span>` : ''}</div>
+        <div class="small muted" style="margin:6px 0 12px">Mindbody → Reports → <b>Cancellations</b> for the week, then <b>Excel</b>. Choose the .xls file here. Anyone who cancelled less than ${H} hours before class, or after it started, goes on the final list.</div>
+        <label class="btn primary block">${I.up || I.down2} Import Cancellations (Excel)<input type="file" class="hide" accept=".xls,.xlsx" onchange="importCancellations(this)"></label></div>
+      <div class="card"><div class="row between"><h3>${I.down2} 2 · No-show / late-cancel fee list</h3>${nList ? `<span class="pill ok">${nList} this week</span>` : ''}</div>
+        <div class="small muted" style="margin:6px 0 12px">Mindbody → Settings → Clients → <b>No Show / Late Cancel Fees</b>. Screenshot the Member Details table (Win + Shift + S), then import it here. Everyone on it goes on the final list.</div>
+        <button class="btn primary block" onclick="openScreenImport()">${I.up || I.down2} Import fee list (screenshot)</button></div>
+    </div>
+
+    <div class="card">
+      <div class="row between">
+        <div class="chips">
+          <button class="chip ${F.tab === 'list' ? 'active' : ''}" onclick="UI.fee.tab='list';renderFees()">Final list</button>
+          <button class="chip ${F.tab === 'inv' ? 'active' : ''}" onclick="UI.fee.tab='inv';renderFees()">Invoices · ${new Set(toCharge.map(r => nm(r.client))).size}</button>
+        </div>
+        <div class="row" style="gap:6px">
+          <button class="btn sm" onclick="copyFinal(this)">${I.copy} Copy final list</button>
+          <button class="btn sm" onclick="exportFeesCsv()">${I.down2} Excel</button>
+          <button class="btn sm" onclick="openFeeSettings()">${I.edit} Settings</button>
+          ${rows.length ? `<button class="btn sm danger" onclick="clearFeeWeek()">${I.trash} Clear week</button>` : ''}
+        </div>
+      </div>
+      ${F.tab === 'inv' ? invoicesHtml(toCharge) : `
+      <div class="chips" style="margin:14px 0 6px">${[['charge', 'To charge · ' + toCharge.length], ['charged', 'Charged · ' + charged.length], ['waived', 'Not charging · ' + waived.length], ['all', 'All · ' + final.length]].map(([k, l]) => `<button class="chip ${F.view === k ? 'active' : ''}" onclick="UI.fee.view='${k}';renderFees()">${l}</button>`).join('')}</div>
+      ${shown.length ? `<div class="tablewrap"><table style="min-width:1120px"><thead><tr><th>Class</th><th>Client</th><th>Cancelled</th><th>What happened</th><th>On list</th><th>Membership</th><th>Fee</th><th style="text-align:center">Invoice</th><th style="text-align:center">Charged</th><th></th></tr></thead><tbody>${shown.map(feeRow).join('')}</tbody></table></div>`
+        : `<div class="empty">${rows.length ? 'Nothing here.' : 'No imports for this week yet. Start with the Cancellations report, then the fee list screenshot.'}</div>`}
+      ${early.length ? `<details class="raw" style="margin-top:14px"><summary>Early cancels, no fee · ${early.length} (cancelled ${H}+ hours before)</summary>
+        <div class="tablewrap"><table style="min-width:760px;margin-top:8px"><tbody>${early.map(r => `<tr><td style="white-space:nowrap">${esc(longDT(r.classDate, r.classTime))}</td><td><b style="font-weight:600">${esc(r.client)}</b></td><td class="small">${esc(r.className || '')}</td><td class="small">Cancelled ${esc(longDT(...String(r.cancelledAt).split(' ')))}</td><td class="small muted">${esc(r.i.notice)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`}
+    </div>
+  </div>`;
+}
+function feeRow(r) {
+  const i = r.i, id = jsq(r.id), [cd, ct] = String(r.cancelledAt || '').split(' ');
+  const pill = i.what === 'No-show' ? 'bad' : i.what === 'Late cancel' ? 'warn' : 'ok';
+  return `<tr${r.status === 'Waived' ? ' style="opacity:.6"' : ''}>
+    <td style="white-space:nowrap"><b>${esc(ampm(r.classTime) || '—')}</b> ${esc(shortDate(r.classDate))}<div class="small muted">${esc(parseYmd(r.classDate).toLocaleDateString('en-AU', { weekday: 'long' }))}${r.className ? ' · ' + esc(r.className) : ''}</div>${r.teacher ? `<div class="small muted">${esc(r.teacher)}</div>` : ''}</td>
+    <td><b style="font-weight:600">${esc(r.client)}</b></td>
+    <td style="white-space:nowrap">${cd ? `${esc(ampm(ct))} ${esc(shortDate(cd))}` : '<span class="muted">—</span>'}</td>
+    <td style="min-width:190px"><span class="pill ${pill}">${esc(i.what)}</span><div class="small muted" style="margin-top:4px">${esc(i.notice)}</div>
+      ${i.flags.map(f => `<div class="small" style="margin-top:4px;color:var(--warn)">⚠ ${esc(f)}</div>`).join('')}</td>
+    <td class="small" style="white-space:nowrap">${i.fromCx ? '<div>✓ Cancellations</div>' : ''}${i.onList ? '<div>✓ Fee list</div>' : ''}${!i.fromCx && !i.onList ? '<span class="muted">Added by hand</span>' : ''}</td>
+    <td class="small">${esc(r.membership || '—')}${r.pricing ? `<div class="muted">${esc(r.pricing)}</div>` : ''}</td>
+    <td style="white-space:nowrap"><b>${esc(money(i.amount) || '—')}</b>${i.std ? '<div class="small muted">standard</div>' : ''}</td>
+    <td style="text-align:center"><input type="checkbox" class="chk" title="Invoice sent" ${bool(r.invoiced) ? 'checked' : ''} onchange="setFee('${id}',{invoiced:this.checked})"></td>
+    <td style="text-align:center"><input type="checkbox" class="chk" title="Charged in Mindbody" ${r.status === 'Charged' ? 'checked' : ''} ${r.status === 'Waived' ? 'disabled' : ''} onchange="setFee('${id}',{status:this.checked?'Charged':'To charge',chargedOn:this.checked?today():''})"></td>
+    <td style="white-space:nowrap;text-align:right">
+      <button class="icon" title="Copy invoice for ${esc(r.client)}" onclick="copyInvoice('${jsq(nm(r.client))}',this)">${I.mail}</button>
+      ${r.status === 'Waived' ? `<button class="btn sm" onclick="setFee('${id}',{status:'To charge'})">Restore</button>` : `<button class="btn sm" title="Don't charge" onclick="waiveFee('${id}')">Don't charge</button>`}
+      <button class="icon" title="Delete" onclick="deleteFee('${id}')">${I.trash}</button></td></tr>`;
+}
+async function setFee(id, patch) { const x = DB.fees.find(r => r.id === id); if (!x) return; await Store.upsert('fees', Object.assign({}, x, patch)); renderFees(); }
+async function waiveFee(id) {
+  const why = await askText('Don\'t charge this one?', 'It moves to "Not charging". Add a reason for the record (optional).', 'e.g. staff member, sick, waived by Piper');
+  if (why === null) return;
+  const x = DB.fees.find(r => r.id === id); await Store.upsert('fees', Object.assign({}, x, { status: 'Waived', notes: why || x.notes || '' })); renderFees();
+}
+async function deleteFee(id) {
+  const x = DB.fees.find(r => r.id === id); if (!x) return;
+  if (!(await confirmBox('Delete this row?', `${x.client} · ${longDT(x.classDate, x.classTime)}`))) return;
+  await Store.remove('fees', id); renderFees();
+}
+function feeWeek(n) { const F = fState(); F.from = addDays(F.from, 7 * n); F.to = addDays(F.to, 7 * n); renderFees(); }
+async function clearFeeWeek() {
+  const F = fState(), ids = DB.fees.filter(x => x.classDate >= F.from && x.classDate <= F.to).map(x => x.id);
+  if (!(await confirmBox('Clear ' + ids.length + ' rows for this week?', 'Removes all imported rows, charged ticks and invoice ticks for ' + shortDate(F.from) + ' – ' + shortDate(F.to) + '.', 'Clear week'))) return;
+  for (const id of ids) await Store.remove('fees', id);
+  renderFees();
+}
+
+/* ---------- invoices: one per client for the week ---------- */
+function clientGroups(list) {
+  const g = {}; list.forEach(r => { (g[nm(r.client)] = g[nm(r.client)] || []).push(r); }); return g;
+}
+function invoiceText(items) {
+  const H = feeHours(), first = String(items[0].client).split(' ')[0], F = fState();
+  const total = items.reduce((s, r) => s + num(r.i.amount), 0);
+  const lines = items.map((r, n) => {
+    const [cd, ct] = String(r.cancelledAt || '').split(' ');
+    return `${n + 1}. ${r.i.what.toUpperCase()}${r.className ? ' · ' + r.className : ''}\n   Class: ${longDT(r.classDate, r.classTime)}\n   ${cd ? 'Cancelled: ' + longDT(cd, ct) + ' (' + r.i.notice.replace(/^Only /, '') + ')' : 'Cancelled: not cancelled (did not attend)'}\n   Fee: ${money(r.i.amount) || '$0'}`;
+  }).join('\n\n');
+  return `Subject: Late cancellation / no-show fee · ${shortDate(F.from)} – ${shortDate(F.to)}\n\nHi ${first},\n\nAs per our booking policy, classes need to be cancelled at least ${H} hours before the start time. A fee applies to late cancellations (less than ${H} hours' notice) and no-shows. The following ${items.length === 1 ? 'booking' : 'bookings'} between ${shortDate(F.from)} and ${shortDate(F.to)} ${items.length === 1 ? 'was' : 'were'} not cancelled in time:\n\n${lines}\n\nTotal: ${money(total) || '$0'}, charged to your account on file.\n\nEARLY CANCEL REMINDER: to avoid a fee, please cancel through the app or let us know at least ${H} hours before your class. This also frees up your spot for someone on the waitlist.\n\nIf you think something here isn't right, just reply to this email and we'll look into it.\n\nKind regards,\n${cfg.me || 'The team'}\n${cfg.studio}`;
+}
+function invoicesHtml(toCharge) {
+  const g = clientGroups(toCharge), keys = Object.keys(g);
+  if (!keys.length) return '<div class="empty" style="margin-top:14px">No invoices to send for this week.</div>';
+  return `<div class="small muted" style="margin:12px 0">One invoice per client, with every class they missed or late-cancelled this week. Copy it into the Mindbody email invoice (or your email), then tick <b>Invoice sent</b>.</div>
+    <div class="grid g2">${keys.map(k => { const items = g[k], sent = items.every(r => bool(r.invoiced));
+      return `<div class="card" style="box-shadow:none"><div class="row between"><div><b>${esc(items[0].client)}</b><div class="small muted">${items.length} item${items.length === 1 ? '' : 's'} · ${esc(money(items.reduce((s, r) => s + num(r.i.amount), 0)) || '$0')}</div></div>
+        <div class="row" style="gap:6px"><button class="btn sm primary" onclick="copyInvoice('${jsq(k)}',this)">${I.copy} Copy invoice</button>
+          <label class="row small" style="gap:6px"><input type="checkbox" class="chk" ${sent ? 'checked' : ''} onchange="markInvoiced('${jsq(k)}',this.checked)"> Sent</label></div></div>
+        <pre class="small" style="white-space:pre-wrap;font-family:inherit;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0 0;max-height:260px;overflow:auto">${esc(invoiceText(items))}</pre></div>`; }).join('')}</div>`;
+}
+function weekToCharge() {
+  const F = fState();
+  return DB.fees.filter(x => x.classDate >= F.from && x.classDate <= F.to).map(x => Object.assign({ i: feeInfo(x) }, x))
+    .filter(r => r.i.final && r.status !== 'Waived' && r.status !== 'Charged')
+    .sort((a, b) => String(a.classDate + a.classTime).localeCompare(b.classDate + b.classTime));
+}
+function copyInvoice(key, btn) {
+  const items = weekToCharge().filter(r => nm(r.client) === key);
+  if (!items.length) return toast('Nothing to invoice for this client this week');
+  copyText(invoiceText(items), 'Invoice', btn);
+}
+async function markInvoiced(key, on) {
+  const items = weekToCharge().filter(r => nm(r.client) === key);
+  await Store.upsertMany('fees', items.map(r => { const o = Object.assign({}, r); delete o.i; o.invoiced = on; return o; }));
+  renderFees();
+}
+function copyFinal(btn) {
+  const F = fState(), list = weekToCharge();
+  const text = `No-show / late cancel final list · ${shortDate(F.from)} – ${shortDate(F.to)}\n\n` + (list.length ? list.map((r, n) => {
+    const [cd, ct] = String(r.cancelledAt || '').split(' ');
+    return `${n + 1}. ${r.client} · ${r.i.what} · ${money(r.i.amount) || '$0'}\n   Class: ${longDT(r.classDate, r.classTime)}${r.className ? ' · ' + r.className : ''}\n   ${cd ? 'Cancelled: ' + longDT(cd, ct) + ' · ' + r.i.notice : r.i.notice}`;
+  }).join('\n') + `\n\nTotal to charge: ${money(list.reduce((s, r) => s + num(r.i.amount), 0))}` : 'Nobody to charge.');
+  copyText(text, 'Final list', btn);
+}
 function exportFeesCsv() {
-  const cols = ['classDate', 'classTime', 'client', 'className', 'type', 'membership', 'amount', 'status', 'chargedOn', 'cancelledAt', 'minutesBefore', 'notes'];
+  const F = fState();
+  const head = ['Class date', 'Class time', 'Client', 'Class', 'Teacher', 'Cancelled date', 'Cancelled time', 'Notice', 'What happened', 'On Cancellations', 'On fee list', 'Membership', 'Pricing option', 'Fee', 'Status', 'Invoice sent', 'Notes / flags'];
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const csv = [cols.join(','), ...DB.fees.map(r => cols.map(c => q(r[c])).join(','))].join('\n');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'kwc-fees-' + today() + '.csv'; a.click();
+  const rows = DB.fees.filter(x => x.classDate >= F.from && x.classDate <= F.to).map(x => Object.assign({ i: feeInfo(x) }, x)).filter(r => r.i.final)
+    .sort((a, b) => String(a.classDate + a.classTime).localeCompare(b.classDate + b.classTime))
+    .map(r => { const [cd, ct] = String(r.cancelledAt || '').split(' ');
+      return [dmy(r.classDate), ampm(r.classTime), r.client, r.className, r.teacher, cd ? dmy(cd) : '', ampm(ct), r.i.notice, r.i.what, r.i.fromCx ? 'Yes' : '', r.i.onList ? 'Yes' : '', r.membership, r.pricing, money(r.i.amount), r.status === 'Waived' ? 'Not charging' : r.status || 'To charge', bool(r.invoiced) ? 'Yes' : '', [r.notes, ...r.i.flags].filter(Boolean).join(' · ')].map(q).join(','); });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + [head.map(q).join(','), ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+  a.download = `kwc-fees-${F.from}-to-${F.to}.csv`; a.click();
+}
+function openFeeSettings() {
+  openModal(`${modalHead('Fee settings')}
+    <div class="f2"><div class="field"><label>Notice needed (hours)</label><input class="input" type="number" min="0" step="0.5" id="fsH" value="${esc(feeHours())}"></div>
+      <div class="field"><label>Standard fee (when Mindbody's fee isn't known)</label><input class="input" id="fsF" value="${esc(feeStd())}"></div></div>
+    <div class="row between" style="margin-top:18px"><button class="btn" onclick="closeModal();openFeeMsgs()">${I.chat} Client messages</button>
+      <div class="row"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="cfg.feeHours=+$('fsH').value||2;cfg.feeDefault=$('fsF').value.replace(/[^0-9.]/g,'');store(CFG_KEY,cfg);closeModal();renderFees();toast('Saved')">Save</button></div></div>`);
+}
+
+/* ---------- 1. Cancellations report (Excel) ---------- */
+async function importCancellations(input) {
+  const file = input.files[0]; input.value = ''; if (!file) return;
+  if (!/\.xlsx?$/i.test(file.name)) return toast('Choose the Cancellations Excel file (.xls or .xlsx)');
+  toast('Reading ' + file.name + '…');
+  let sh; try { sh = await readSheet(file); } catch (e) { return toast(e.message); }
+  const low = sh.headers.map(h => String(h).trim().toLowerCase()), col = n => low.indexOf(n);
+  const ix = { cx: col('cancel date/time'), by: col('cancelled by'), date: col('date'), time: col('time'), type: col('type'), teacher: col('teacher'), client: col('client'), method: col('method') };
+  if (ix.cx < 0 || ix.date < 0 || ix.time < 0 || ix.client < 0)
+    return toast('This isn\'t the Mindbody Cancellations report. It needs the columns Cancel Date/Time, Date, Time and Client.');
+  const g = (r, k) => ix[k] < 0 ? '' : r[ix[k]];
+  const out = [], seen = new Set(); let added = 0, merged = 0, skipped = 0;
+  sh.rows.forEach(r => {
+    const client = String(g(r, 'client') || '').replace(/\s+/g, ' ').trim();
+    const cd = parseDT(g(r, 'date'), 'dmy'), ct = parseDT(g(r, 'time'), 'dmy'), cx = parseDT(g(r, 'cx'), 'dmy');
+    if (!client || !cd.d) { skipped++; return; }
+    const rec = { client, classDate: cd.d, classTime: ct.t || cd.t, className: String(g(r, 'type') || '').trim(), teacher: String(g(r, 'teacher') || '').trim(),
+      cancelledAt: cx.d ? (cx.d + ' ' + (cx.t || '')).trim() : '', cancelledBy: String(g(r, 'by') || '').trim(), method: String(g(r, 'method') || '').trim() };
+    const k = nm(rec.client) + rec.classDate + rec.classTime; if (seen.has(k)) return; seen.add(k);
+    const ex = findFee(rec);
+    if (ex) { out.push(Object.assign({}, ex, { classTime: ex.classTime || rec.classTime, className: ex.className || rec.className, teacher: rec.teacher, cancelledAt: rec.cancelledAt || ex.cancelledAt, cancelledBy: rec.cancelledBy, method: rec.method, source: addSrc(ex, 'cancellations') })); merged++; }
+    else { out.push(Object.assign({ id: uid(), type: '', membership: '', pricing: '', amount: '', status: 'To charge', chargedOn: '', invoiced: false, notes: '', source: 'cancellations', createdAt: new Date().toISOString() }, rec)); added++; }
+  });
+  if (!out.length) return toast('No rows found in ' + file.name);
+  await Store.upsertMany('fees', out);
+  jumpToWeek(out.map(r => r.classDate));
+  const late = out.filter(r => feeInfo(r).breach).length;
+  toast(`Cancellations: ${out.length} rows (${late} broke the ${feeHours()}-hour rule)${merged ? ', ' + merged + ' merged' : ''}`);
+  renderFees();
+}
+/* after an import, show the week the file is mostly about (past classes first:
+   the Cancellations report also lists future classes that were cancelled early) */
+function jumpToWeek(dates) {
+  const F = fState(), t = today(); if (!dates.length) return;
+  const past = dates.filter(d => d <= t), pool = past.length ? past : dates;
+  const count = {}; pool.forEach(d => { const w = weekRange(d)[0]; count[w] = (count[w] || 0) + 1; });
+  const best = Object.keys(count).sort((a, b) => count[b] - count[a] || b.localeCompare(a))[0];
+  if (best === F.from) return;
+  const w = weekRange(best); F.from = w[0]; F.to = w[1];
+}
+
+/* ---------- 2. No Show / Late Cancel Fees list (screenshot) ---------- */
+let SCR = [];
+function openScreenImport() {
+  SCR = [];
+  openModal(`${modalHead('Import the fee list screenshot')}
+    <div class="small muted" style="margin-top:6px">In Mindbody open <b>Settings → Clients → No Show / Late Cancel Fees</b> for the week. Screenshot the <b>Member Details</b> table from Name to Fee type (Win + Shift + S), then <b>press Ctrl + V</b> here or choose the image. More than one page? Add each screenshot before importing.</div>
+    <label class="btn primary" style="margin-top:12px">${I.up || I.down2} Choose screenshot<input type="file" class="hide" accept="image/*" multiple onchange="[...this.files].reduce((p,f)=>p.then(()=>scrImage(f)),Promise.resolve());this.value=''"></label>
+    <div id="scrMsg" class="small muted" style="margin-top:12px"></div>
+    <div id="scrPrev"></div>
+    ${modalFoot('scrFinish()', 'Import to final list')}`, 1000);
+  const box = document.querySelector('#modal .box'); box.setAttribute('tabindex', '-1'); box.focus();
+  box.addEventListener('paste', e => { const it = [...((e.clipboardData || {}).items || [])].find(x => x.type.startsWith('image/')); if (it) { e.preventDefault(); scrImage(it.getAsFile()); } });
+}
+async function scrImage(file) {
+  if (!file) return;
+  if (!/^image\//.test(file.type)) return toast('Choose an image file (PNG or JPG screenshot)');
+  const msg = $('scrMsg');
+  try {
+    msg.textContent = 'Loading the screenshot reader…'; await loadTess();
+    msg.textContent = 'Reading the screenshot… 0%';
+    const canvas = await prepImage(file);
+    const { data } = await Tesseract.recognize(canvas, 'eng', { logger: m => { if (m.status === 'recognizing text' && $('scrMsg')) $('scrMsg').textContent = 'Reading the screenshot… ' + Math.round(m.progress * 100) + '%'; } });
+    const rows = parseScreen(data.text);
+    scrAdd(rows, rows.length ? '' : 'Couldn\'t find any rows in that image. Make sure each row is in the screenshot from Name to Fee type.');
+  } catch (e) { msg.textContent = e.message || String(e); }
+}
+function scrAdd(rows, note) {
+  const k = r => nm(r.client) + '|' + r.classDate + '|' + r.classTime;
+  rows.forEach(r => { if (!SCR.some(x => k(x) === k(r))) SCR.push(r); });
+  if ($('scrMsg')) $('scrMsg').innerHTML = note ? esc(note) : `<b>${SCR.length}</b> row${SCR.length === 1 ? '' : 's'} read. Check them against Mindbody and fix anything the reader got wrong.`;
+  const f = (i, key, w, type) => `<input class="input" style="padding:5px 7px;font-size:12.5px;${w ? 'width:' + w + 'px' : ''}" ${type ? 'type="' + type + '"' : ''} value="${esc(SCR[i][key])}" onchange="SCR[${i}].${key}=this.value">`;
+  $('scrPrev').innerHTML = SCR.length ? `<div class="tablewrap" style="margin-top:8px"><table style="min-width:1120px;font-size:12.5px"><tr><th>Name</th><th>Class date</th><th>Time</th><th>Pricing option</th><th>Membership</th><th>Cancelled</th><th>At</th><th>Fee</th><th>Fee type</th><th></th></tr>
+    ${SCR.map((r, i) => `<tr><td>${f(i, 'client', 150)}</td><td>${f(i, 'classDate', 140, 'date')}</td><td>${f(i, 'classTime', 105, 'time')}</td><td>${f(i, 'pricing', 150)}</td><td>${f(i, 'membership', 160)}</td><td>${f(i, 'cancelDate', 140, 'date')}</td><td>${f(i, 'cancelTime', 105, 'time')}</td><td>${f(i, 'fee', 62)}</td>
+      <td><select class="input" style="padding:5px 7px;font-size:12.5px;width:auto" onchange="SCR[${i}].status=this.value">${['Late Cancel', 'No Show'].map(s => `<option ${r.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
+      <td><button class="icon" onclick="SCR.splice(${i},1);scrAdd([], '')">${I.x}</button></td></tr>`).join('')}</table></div>` : '';
+}
+async function scrFinish() {
+  if (!SCR.length) return toast('Add a screenshot first');
+  const out = []; let added = 0, merged = 0;
+  SCR.forEach(r => {
+    const rec = { client: r.client.trim(), classDate: r.classDate, classTime: r.classTime };
+    const type = /late/i.test(r.status) ? 'Late cancel' : 'No-show', cx = r.cancelDate ? (r.cancelDate + ' ' + (r.cancelTime || '')).trim() : '';
+    const ex = findFee(rec) || out.find(x => nm(x.client) === nm(rec.client) && x.classDate === rec.classDate && x.classTime === rec.classTime);
+    if (ex) { Object.assign(ex, { classTime: ex.classTime || r.classTime, type, membership: r.membership, pricing: r.pricing, amount: r.fee, cancelledAt: ex.cancelledAt || cx, source: addSrc(ex, 'list') }); if (!out.includes(ex)) out.push(Object.assign({}, ex)); merged++; }
+    else { out.push(Object.assign({ id: uid(), className: '', teacher: '', cancelledBy: '', method: '', status: 'To charge', chargedOn: '', invoiced: false, notes: '', createdAt: new Date().toISOString() }, rec, { type, membership: r.membership, pricing: r.pricing, amount: r.fee, cancelledAt: cx, source: 'list' })); added++; }
+  });
+  closeModal();
+  await Store.upsertMany('fees', out.map(o => { const c = Object.assign({}, o); delete c.i; return c; }));
+  jumpToWeek(out.map(r => r.classDate));
+  toast(`Fee list: ${added} new, ${merged} matched to the Cancellations report`); renderFees();
 }

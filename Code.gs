@@ -23,7 +23,7 @@ const TABLES = {
   accounts: ['id', 'platform', 'url', 'username', 'password', 'status', 'notes', 'verified', 'updated'],
   tasks:    ['id', 'date', 'task', 'category', 'priority', 'dueDate', 'status', 'notes', 'completedAt', 'createdAt', 'updated'],
   logs:     ['id', 'date', 'type', 'message', 'via', 'savedAt', 'updated'],
-  fees:     ['id', 'classDate', 'classTime', 'client', 'className', 'type', 'membership', 'amount', 'status', 'chargedOn', 'cancelledAt', 'minutesBefore', 'notes', 'attendanceId', 'createdAt', 'updated'],
+  fees:     ['id', 'classDate', 'classTime', 'client', 'className', 'type', 'membership', 'amount', 'status', 'chargedOn', 'cancelledAt', 'minutesBefore', 'notes', 'attendanceId', 'createdAt', 'updated', 'source', 'pricing', 'teacher', 'cancelledBy', 'method', 'invoiced'],
   feerules: ['id', 'membership', 'lateFee', 'noShowFee', 'notes', 'updated'],
   attendance: ['id', 'date', 'classTime', 'className', 'instructor', 'client', 'membership', 'status', 'cancelledAt', 'notes', 'feeId', 'updated'],
 };
