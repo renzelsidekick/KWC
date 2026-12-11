@@ -89,7 +89,9 @@ Open **https://renzelsidekick.github.io/KWC/contactlog/** (or **Contact log** in
 3. Change a status straight from the table. Click a status tile or reason bar to filter.
 4. **Export Excel** downloads what is shown; **Export all** downloads every contact. **Import Excel** loads a file with Date, Client Name, Contacted By, Reason, Status and Notes columns.
 
-Contacts are saved only in that browser. Use **Export all** as a backup and **Import Excel** to move them to another computer. Never upload the Excel files to GitHub.
+**Where contacts are saved:** if KWC Hub is connected to its Google Sheet (Step 3), the contact log uses the same connection and saves to a **Contact Log** tab in that Sheet, so every connected computer sees the same log. The dot next to **Import Excel** shows green when it's saved to the Sheet. Without the Sheet, contacts stay in that browser only. Never upload the Excel files to GitHub.
+
+> **First time?** Paste the latest `Code.gs` into Apps Script and deploy a **New version** (Deploy → Manage deployments → ✏️ Edit → Version: New version → Deploy). Until then the contact log shows "Sheet error". Any contacts already in your browser are copied into the Sheet the first time it connects.
 
 ## Security
 

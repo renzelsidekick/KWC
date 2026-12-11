@@ -68,3 +68,13 @@ tbody tr.empty-row:hover{background:transparent}
   .arrow{display:none}
   .seg button{padding:7px 10px;font-size:13px}
 }
+
+/* ---------- Google Sheet status ---------- */
+.sync{display:inline-flex;align-items:center;gap:8px;background:transparent;border:0;color:#AEB8CC;font-size:12.5px;font-weight:500;padding:6px 8px;border-radius:999px}
+.sync:hover{color:#fff;background:rgba(255,255,255,.06)}
+.sync i{width:8px;height:8px;border-radius:50%;background:#8A97B1;flex:none}
+.sync.ok i{background:#6FCF97}
+.sync.bad{color:#F3B4B4}.sync.bad i{background:#E57373}
+.warn-box{background:var(--bad-s);color:var(--bad)}
+.warn-box .muted{color:var(--bad);opacity:.8}
+@media (max-width:860px){.sync span{display:none}}

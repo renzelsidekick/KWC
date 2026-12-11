@@ -26,8 +26,9 @@ const TABLES = {
   fees:     ['id', 'classDate', 'classTime', 'client', 'className', 'type', 'membership', 'amount', 'status', 'chargedOn', 'cancelledAt', 'minutesBefore', 'notes', 'attendanceId', 'createdAt', 'updated', 'source', 'pricing', 'teacher', 'cancelledBy', 'method', 'invoiced'],
   feerules: ['id', 'membership', 'lateFee', 'noShowFee', 'notes', 'updated'],
   attendance: ['id', 'date', 'classTime', 'className', 'instructor', 'client', 'membership', 'status', 'cancelledAt', 'notes', 'feeId', 'updated'],
+  contacts: ['id', 'date', 'at', 'client', 'by', 'reason', 'status', 'notes', 'created', 'updated'],
 };
-const TAB_NAMES = { kb: 'Knowledge', sops: 'SOPs', replies: 'Replies', accounts: 'Accounts', tasks: 'Tasks', logs: 'SOD EOD Log', fees: 'Fees', feerules: 'Fee Rules', attendance: 'Attendance' };
+const TAB_NAMES = { kb: 'Knowledge', sops: 'SOPs', replies: 'Replies', accounts: 'Accounts', tasks: 'Tasks', logs: 'SOD EOD Log', fees: 'Fees', feerules: 'Fee Rules', attendance: 'Attendance', contacts: 'Contact Log' };
 const HIDDEN = { accounts: true, replies: true };
 
 /* ---------- entry points ---------- */
@@ -51,6 +52,7 @@ function handle_(req) {
   switch (req.action) {
     case 'ping':       return { sheet: ss_().getName() };
     case 'listAll':    return listAll_(false);
+    case 'list':       return rows_(table_(req.table), false);
     case 'exportAll':  return listAll_(true);
     case 'upsert':     return lock_(() => upsert_(table_(req.table), req.row));
     case 'upsertMany': return lock_(() => upsertMany_(table_(req.table), req.rows || []));

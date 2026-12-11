@@ -1,12 +1,16 @@
 /* =====================================================
    KWC Contact Log
    Who contacted which client, why, and what happened.
-   Entries are kept in this browser's localStorage only, so client
-   names never reach GitHub. Excel import/export moves them around.
+   If KWC Hub is connected to its Google Sheet (Hub → Settings), entries
+   are saved to the "Contact Log" tab of that Sheet, shared by every
+   connected computer. Otherwise they stay in this browser only.
+   Client names never reach GitHub either way.
    ===================================================== */
 'use strict';
 
-const KEY = 'kwc_contactlog_v1';      // [entry]
+const KEY = 'kwc_contactlog_v1';      // [entry]  (browser copy / offline cache)
+const PEND_KEY = 'kwc_contactlog_pending_v1';   // queued Sheet saves
+const MIG_KEY = 'kwc_contactlog_migrated_v1';   // browser entries already copied to the Sheet
 const STAFF_KEY = 'kwc_contactlog_staff_v1';
 
 const REASONS = ['Follow-up', 'Membership offer', 'New leads offer', 'Orientation confirmation', 'Failed payment'];
@@ -67,6 +71,98 @@ const S = {
 };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 function save() { writeJSON(KEY, S.log); }
+
+/* ---------- Google Sheet (same connection as KWC Hub) ---------- */
+const hubCfg = () => readJSON('kwc_cfg', {});
+const isSheet = () => { const c = hubCfg(); return !!(c.api && c.pin); };
+const SHEET_FIELDS = ['id', 'date', 'at', 'client', 'by', 'reason', 'status', 'notes', 'created', 'updated'];
+const toRow = e => Object.assign(Object.fromEntries(SHEET_FIELDS.map(k => [k, e[k] ?? ''])), { status: ST[e.status] ? ST[e.status].label : e.status });
+const fromRow = r => ({ id: r.id, date: cellDate(r.date), at: String(r.at || '').slice(0, 5), client: r.client || '', by: r.by || '', reason: r.reason || '', status: matchStatus(r.status), notes: r.notes || '', created: r.created || '', updated: r.updated || '' });
+async function api(action, payload) {
+  const c = hubCfg();
+  const res = await fetch(c.api, { method: 'POST', body: JSON.stringify(Object.assign({ action, pin: c.pin }, payload || {})) });
+  let j; try { j = await res.json(); } catch (e) { throw new Error('The Google Sheet did not answer. Check the Apps Script URL in KWC Hub Settings'); }
+  if (!j.ok) throw new Error(j.error || 'Request failed');
+  return j.data;
+}
+const Sync = {
+  state: 'local',      // local | loading | ok | error
+  err: '',
+  busy: false,
+  list: () => readJSON(PEND_KEY, []),
+  set: l => writeJSON(PEND_KEY, l),
+  send: op => op.op === 'remove' ? api('remove', { table: 'contacts', id: op.id }) : api('upsertMany', { table: 'contacts', rows: op.rows }),
+  async save(op) {
+    if (!isSheet()) return;
+    this.set(this.list().concat([op]));
+    await this.flush();
+  },
+  async flush() {
+    if (this.busy) return false;
+    this.busy = true;
+    try {
+      let l = this.list();
+      while (l.length) {
+        try { await this.send(l[0]); l = this.list(); l.shift(); this.set(l); }
+        catch (e) { this.fail(e); return false; }
+      }
+      this.state = 'ok'; this.err = ''; renderSync();
+      return true;
+    } finally { this.busy = false; }
+  },
+  fail(e) { this.state = 'error'; this.err = String((e && e.message) || e).replace(/\.$/, ''); renderSync(); },
+  apply() {           // put changes not yet saved back on top of what the Sheet returned
+    this.list().forEach(op => {
+      if (op.op === 'remove') S.log = S.log.filter(x => x.id !== op.id);
+      else op.rows.forEach(r => { const n = fromRow(r), i = S.log.findIndex(x => x.id === n.id); if (i >= 0) S.log[i] = n; else S.log.push(n); });
+    });
+  },
+};
+function upsertEntries(list) { save(); return Sync.save({ op: 'upsertMany', rows: list.map(toRow) }); }
+function removeEntry(id) { save(); return Sync.save({ op: 'remove', id }); }
+
+async function loadSheet(quiet) {
+  if (!isSheet()) { Sync.state = 'local'; renderSync(); return; }
+  if (Sync.busy) return;
+  if (!quiet) { Sync.state = 'loading'; renderSync(); }
+  try {
+    const rows = await api('list', { table: 'contacts' });
+    const sheet = rows.map(fromRow).filter(e => e.id && e.date);
+    if (!localStorage.getItem(MIG_KEY)) {            // first time on the Sheet: copy this browser's contacts up
+      const have = new Set(sheet.map(e => e.id)), extra = S.log.filter(e => !have.has(e.id));
+      localStorage.setItem(MIG_KEY, new Date().toISOString());
+      if (extra.length) { Sync.set(Sync.list().concat([{ op: 'upsertMany', rows: extra.map(toRow) }])); toast(`Copying ${extra.length} contact${extra.length === 1 ? '' : 's'} from this browser to the Google Sheet`); }
+    }
+    S.log = sheet;
+    Sync.apply();
+    save();
+    Sync.state = 'ok'; Sync.err = '';
+    if (Sync.list().length) await Sync.flush();
+  } catch (e) { Sync.fail(e); }
+  if (!(document.activeElement && document.activeElement.closest('#main input, #main select'))) render();
+  renderSync();
+}
+function renderSync() {
+  const el = $('#sync'); if (!el) return;
+  const n = Sync.list().length, old = /unknown (action|table)/i.test(Sync.err);
+  const map = {
+    local: ['', 'This browser only', 'Not connected to the Google Sheet. Connect it in KWC Hub → Settings.'],
+    loading: ['', 'Loading…', ''],
+    ok: ['ok', 'Google Sheet', 'Saved to the Contact Log tab of the Hub\'s Google Sheet. Click to refresh.'],
+    error: ['bad', n ? `${n} not saved` : 'Sheet error', 'Click to retry. Google Sheet said: ' + Sync.err],
+  }[Sync.state];
+  el.className = 'sync ' + map[0]; el.title = map[2];
+  el.innerHTML = `<i></i><span>${esc(map[1])}</span>`;
+  const b = $('#syncNote');
+  if (b) b.innerHTML = Sync.state !== 'error' ? '' : `<div class="privacy mt warn-box">${LOCK}<div>${n
+    ? `<b>${n} change${n === 1 ? ' is' : 's are'} not saved to the Google Sheet yet.</b> They're kept in this browser and will be sent when the Sheet answers.`
+    : '<b>Could not load the Google Sheet.</b> Showing the last copy saved in this browser.'}
+    ${old ? '<br><b>Fix:</b> your Sheet script is an older version. Open Apps Script, paste the latest <b>Code.gs</b> from GitHub, then <b>Deploy → Manage deployments → Edit → Version: New version → Deploy</b>.' : ''}
+    <div class="small muted">Google Sheet said: ${esc(Sync.err)}</div>
+    <button class="btn sm navy" style="margin-top:8px" onclick="retrySync()">Retry</button></div></div>`;
+}
+async function retrySync() { if (Sync.list().length && await Sync.flush()) toast('Saved to the Google Sheet'); await loadSheet(); }
+
 function rememberStaff(n) {
   n = String(n || '').trim(); if (!n) return;
   if (!S.staff.some(s => s.toLowerCase() === n.toLowerCase())) { S.staff.push(n); S.staff.sort(); writeJSON(STAFF_KEY, S.staff); }
@@ -161,7 +257,12 @@ function render() {
     ${S.status || S.reason || S.by || S.q ? `<button class="btn ghost" onclick="clearFilters()">Clear filters</button>` : ''}
   </div>
   <div class="tbl-wrap" id="tbl">${table(list)}</div>
-  <div class="privacy mt">${LOCK}<div><b>Saved in this browser only.</b> Contacts stay on this computer and are never uploaded to GitHub. Another computer, or clearing browser data, starts empty, so use <b>Export all</b> as a backup and <b>Import Excel</b> to load it elsewhere. <a href="#" onclick="downloadTemplate();return false">Download a blank import template</a>.</div></div>`;
+  <div id="syncNote"></div>
+  <div class="privacy mt">${LOCK}<div>${isSheet()
+    ? '<b>Saved to your Google Sheet</b> (the <b>Contact Log</b> tab of the KWC Hub Sheet), so every computer connected to the Hub sees the same log. Nothing is stored on GitHub.'
+    : '<b>Saved in this browser only.</b> To share the log across computers, connect the Google Sheet in <a href="../#/settings">KWC Hub → Settings</a>. Until then, use <b>Export all</b> as a backup. Nothing is stored on GitHub.'}
+    <a href="#" onclick="downloadTemplate();return false">Download a blank import template</a>.</div></div>`;
+  renderSync();
 }
 function refreshTable() { $('#tbl').innerHTML = table(filtered()); }
 
@@ -190,7 +291,7 @@ function clearFilters() { S.status = S.reason = S.by = S.q = ''; render(); }
 function sortBy(k) { S.sort = { key: k, dir: S.sort.key === k ? -S.sort.dir : (k === 'time' ? -1 : 1) }; refreshTable(); }
 function quickStatus(id, v) {
   const e = S.log.find(x => x.id === id); if (!e) return;
-  e.status = v; e.updated = new Date().toISOString(); save(); render(); toast(`${e.client}: ${ST[v].label}`);
+  e.status = v; e.updated = new Date().toISOString(); upsertEntries([e]); render(); toast(`${e.client}: ${ST[v].label}`);
 }
 
 /* ---------- add / edit drawer ---------- */
@@ -225,10 +326,11 @@ function saveEntry(ev, id) {
   const f = new FormData(ev.target), again = ev.submitter && ev.submitter.name === 'again';
   const v = { client: f.get('client').trim(), by: f.get('by').trim(), date: f.get('date'), at: f.get('at') || '', reason: f.get('reason'), status: f.get('status') || 'awaiting', notes: f.get('notes').trim(), updated: new Date().toISOString() };
   if (!v.client || !v.by || !v.date || !v.reason) { toast('Fill in client, contacted by, date and reason.'); return; }
-  if (id) Object.assign(S.log.find(x => x.id === id), v);
-  else S.log.push({ id: uid(), created: v.updated, ...v });
+  let e;
+  if (id) e = Object.assign(S.log.find(x => x.id === id), v);
+  else S.log.push(e = { id: uid(), created: v.updated, ...v });
   rememberStaff(v.by); localStorage.setItem('kwc_contactlog_lastby', v.by);
-  save();
+  upsertEntries([e]);
   if (S.date !== 'all' && v.date !== S.date) toast(`Saved for ${fmtLong(v.date)}`); else toast('Contact saved');
   render();
   if (again) openEntry(); else closeEntry();
@@ -236,7 +338,7 @@ function saveEntry(ev, id) {
 function delEntry(id) {
   const e = S.log.find(x => x.id === id);
   if (!e || !confirm(`Delete the contact with ${e.client}?`)) return;
-  S.log = S.log.filter(x => x.id !== id); save(); closeEntry(); render(); toast('Contact deleted');
+  S.log = S.log.filter(x => x.id !== id); removeEntry(id); closeEntry(); render(); toast('Contact deleted');
 }
 
 /* ---------- Excel ---------- */
@@ -273,7 +375,7 @@ async function importFile(file) {
     }
     if (hi < 0) { toast('Could not find "Date" and "Client Name" columns in that file.'); return; }
     const seen = new Set(S.log.map(e => [e.date, norm(e.client), e.reason, norm(e.by)].join('|')));
-    let added = 0, skipped = 0;
+    let added = 0, skipped = 0; const fresh = [];
     for (const r of rows.slice(hi + 1)) {
       const g = k => k in map ? r[map[k]] : '';
       const client = String(g('client')).trim(), date = cellDate(g('date'));
@@ -283,9 +385,9 @@ async function importFile(file) {
       e.updated = e.created;
       const k = [e.date, norm(e.client), e.reason, norm(e.by)].join('|');
       if (seen.has(k)) { skipped++; continue; }
-      seen.add(k); S.log.push(e); rememberStaff(e.by); added++;
+      seen.add(k); S.log.push(e); fresh.push(e); rememberStaff(e.by); added++;
     }
-    save(); render();
+    if (fresh.length) upsertEntries(fresh); render();
     toast(`Imported ${added} contact${added === 1 ? '' : 's'}${skipped ? `, skipped ${skipped} already here` : ''}.`);
   } catch (err) { console.error(err); toast('Could not read that file. Is it an Excel or CSV file?'); }
 }
@@ -308,4 +410,8 @@ window.addEventListener('dragenter', e => { if ([...(e.dataTransfer?.types || []
 window.addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('#drop').classList.remove('on'); } });
 window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', e => { e.preventDefault(); dragN = 0; $('#drop').classList.remove('on'); const f = e.dataTransfer.files[0]; if (f) importFile(f); });
+$('#sync').addEventListener('click', retrySync);
 render();
+loadSheet();
+setInterval(() => { if (isSheet() && !document.hidden && !$('#drawer').classList.contains('on')) loadSheet(true); }, 60000);
+window.addEventListener('focus', () => { if (isSheet() && !$('#drawer').classList.contains('on')) loadSheet(true); });
