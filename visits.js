@@ -38,6 +38,43 @@ function visRows(week) {
   });
   return [...by.values()];
 }
+/* Dates: the Attendance Analysis Excel only has totals, so dates come from what else
+   the Hub knows about that client in the report's date range: the Fees page imports
+   (Cancellations Excel + No Show / Late Cancel fee list) and the daily sign-in check. */
+const nameKey = s => normName(flipName(s)).split(' ').filter(Boolean).sort().join(' ');
+const fmtDay = d => d ? parseYmd(d).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+function visEvents(r, week) {
+  const [from, to] = week === 'all' ? ['0000', '9999'] : week.split('|');
+  const k = nameKey(r.client), inRange = d => d && d >= from && d <= to, seen = new Map();
+  const add = (kind, date, time, cx, cls) => {
+    const key = date + '|' + (time || '') + '|' + (kind === 'No-show' ? 'n' : 'c');
+    const e = seen.get(key);
+    if (e) { if (kind === 'Late cancel' && e.kind === 'Cancelled') e.kind = kind; if (!e.cx && cx) e.cx = cx; if (!e.cls && cls) e.cls = cls; return; }
+    seen.set(key, { kind, date, time: time || '', cx: cx || '', cls: cls || '' });
+  };
+  DB.fees.forEach(f => {
+    if (!inRange(f.classDate) || nameKey(f.client) !== k) return;
+    let kind = /no.?show/i.test(f.type) ? 'No-show' : /late/i.test(f.type) ? 'Late cancel' : 'Cancelled';
+    if (kind === 'Cancelled' && f.cancelledAt && f.classTime) {
+      const mins = (new Date(f.classDate + 'T' + f.classTime) - new Date(String(f.cancelledAt).replace(' ', 'T'))) / 60000;
+      if (isFinite(mins) && mins < 120) kind = 'Late cancel';
+    }
+    add(kind, f.classDate, f.classTime, f.cancelledAt, f.className);
+  });
+  DB.attendance.forEach(a => {
+    if (!inRange(a.date) || nameKey(a.client) !== k || !/no-show|late cancel/i.test(a.status)) return;
+    add(a.status, a.date, a.classTime, a.cancelledAt, a.className);
+  });
+  return [...seen.values()].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+}
+const visEventText = e => `${e.kind} ${fmtDay(e.date)}${e.time ? ' ' + ampm(e.time) : ''}${e.cls ? ' ' + e.cls : ''}${e.cx && e.kind !== 'No-show' ? ` (cancelled ${fmtDay(String(e.cx).slice(0, 10))} ${ampm(String(e.cx).slice(11, 16))})` : ''}`;
+function visDatesCell(r, week) {
+  const ev = visEvents(r, week);
+  if (!issues(r)) return '';
+  if (!ev.length) return '<span class="small muted" title="Import the Cancellations Excel or the No Show / Late Cancel fee list on the Fees page to fill in dates">No dates yet</span>';
+  return ev.map(e => `<div class="small" style="margin:2px 0;white-space:nowrap"><span class="pill ${e.kind === 'No-show' ? 'bad' : 'warn'}" style="padding:1px 7px">${esc(e.kind)}</span> <b>${esc(fmtDay(e.date))}</b>${e.time ? ' ' + esc(ampm(e.time)) : ''}${e.cx && e.kind !== 'No-show' ? `<span class="muted"> · cancelled ${esc(fmtDay(String(e.cx).slice(0, 10)))} ${esc(ampm(String(e.cx).slice(11, 16)))}</span>` : ''}</div>`).join('');
+}
+
 /* how many OTHER imported weeks this client also no-showed or cancelled */
 function visRepeat(r, week) {
   const k = visKeyOf(r);
@@ -116,12 +153,12 @@ function renderVisits() {
           <div class="small" style="margin:6px 0 14px">In Mindbody, run <b>Attendance Analysis</b> for the week, export it to Excel, and upload it here.<br>Columns used: Client, ID, Paid Visits, Signed-In Visits, No-Shows, Cancelled, Total Visits.</div>
           <label class="btn primary">${I.up} Upload Excel<input type="file" class="hide" accept=".xlsx,.xls,.csv" onchange="visImportFile(this)"></label></div>`
       : !shown.length ? `<div class="empty" style="margin-top:12px">${q ? 'No client matches that search.' : vs.filter === 'Not contacted' ? 'Everyone on the list has been contacted. 🎉' : 'Nobody in this group for this report.'}</div>`
-      : `<div class="tablewrap" style="margin-top:8px"><table style="min-width:900px">
+      : `<div class="tablewrap" style="margin-top:8px"><table style="min-width:1040px">
         <thead><tr>
           <th style="width:34px"><input type="checkbox" title="Select all shown" ${allSel ? 'checked' : ''} onchange="visSelectAll(this.checked)"></th>
           <th>Client</th><th>ID</th><th style="text-align:center">No-shows</th><th style="text-align:center">Cancelled</th>
           <th style="text-align:center">Signed in</th><th style="text-align:center">Paid</th><th style="text-align:center">Total</th>
-          <th>Flags</th><th style="text-align:center">Contacted</th><th>Notes</th><th></th></tr></thead>
+          <th style="min-width:200px">Dates</th><th>Flags</th><th style="text-align:center">Contacted</th><th>Notes</th><th></th></tr></thead>
         <tbody>${shown.map(r => visRow(r, vs)).join('')}</tbody></table></div>
         <div class="small muted" style="margin-top:8px">Showing ${shown.length} client${shown.length === 1 ? '' : 's'}. Tick the box in the header to select everyone shown.</div>`}
     </div>
@@ -143,6 +180,7 @@ function visRow(r, vs) {
     <td class="small muted">${esc(r.clientId || '')}</td>
     ${cell(ns, 'bad')}${cell(cx, 'warn')}
     <td style="text-align:center">${num(r.signedIn)}</td><td style="text-align:center">${num(r.paid)}</td><td style="text-align:center"><b>${num(r.total)}</b></td>
+    <td>${visDatesCell(r, vs.week)}</td>
     <td>${flags.join(' ')}</td>
     <td style="text-align:center">${one ? `<input type="checkbox" ${bool(r.contacted) ? 'checked' : ''} onchange="visSet('${jsq(r.id)}','contacted',this.checked)">` : (r.contacted ? I.check.replace('<svg', '<svg style="width:15px;color:var(--ok)"') : '')}</td>
     <td style="width:20%">${one ? `<input class="input" value="${esc(r.notes || '')}" placeholder="Note…" onchange="visSet('${jsq(r.id)}','notes',this.value)">` : `<span class="small">${esc(r.notes || '')}</span>`}</td>
@@ -196,7 +234,7 @@ async function visDeleteWeek(which) {
 /* ---- copy / export ---- */
 function copyVisList(btn) {
   const vs = visState(), rows = visRows(vs.week).filter(r => issues(r) > 0).sort((a, b) => issues(b) - issues(a) || String(a.client).localeCompare(b.client));
-  const line = r => `• ${r.client}${num(r.noShows) ? ` · ${num(r.noShows)} no-show${num(r.noShows) === 1 ? '' : 's'}` : ''}${num(r.cancelled) ? ` · ${num(r.cancelled)} cancelled` : ''}${bool(r.contacted) ? ' (contacted)' : ''}`;
+  const line = r => `• ${r.client}${num(r.noShows) ? ` · ${num(r.noShows)} no-show${num(r.noShows) === 1 ? '' : 's'}` : ''}${num(r.cancelled) ? ` · ${num(r.cancelled)} cancelled` : ''}${bool(r.contacted) ? ' (contacted)' : ''}${visEvents(r, vs.week).map(e => '\n    – ' + visEventText(e)).join('')}`;
   const ns = rows.filter(r => num(r.noShows) > 0), cx = rows.filter(r => !num(r.noShows) && num(r.cancelled) > 0);
   const text = `No-shows & cancellations · ${vs.week === 'all' ? 'all reports' : visWeekLabel(vs.week)}\n\nNO-SHOWS (${ns.length})\n${ns.map(line).join('\n') || '• None'}\n\nCANCELLED ONLY (${cx.length})\n${cx.map(line).join('\n') || '• None'}`;
   copyText(text, 'List', btn);
@@ -204,9 +242,9 @@ function copyVisList(btn) {
 async function exportVisXlsx() {
   const vs = visState(), rows = vs.shown || [];
   try { await loadXlsx(); } catch (e) { return toast(e.message); }
-  const head = ['Client', 'ID', 'No-Shows', 'Cancelled', 'Signed-In Visits', 'Paid Visits', 'Total Visits', 'Repeat (other reports)', 'Contacted', 'Notes'];
-  const ws = XLSX.utils.aoa_to_sheet([head, ...rows.map(r => [r.client, r.clientId, num(r.noShows), num(r.cancelled), num(r.signedIn), num(r.paid), num(r.total), vs.week === 'all' ? '' : visRepeat(r, vs.week), bool(r.contacted) ? 'Yes' : '', r.notes || ''])]);
-  ws['!cols'] = [{ wch: 26 }, { wch: 14 }, { wch: 10 }, { wch: 10 }, { wch: 15 }, { wch: 11 }, { wch: 12 }, { wch: 20 }, { wch: 10 }, { wch: 30 }];
+  const head = ['Client', 'ID', 'No-Shows', 'Cancelled', 'Signed-In Visits', 'Paid Visits', 'Total Visits', 'Dates', 'Repeat (other reports)', 'Contacted', 'Notes'];
+  const ws = XLSX.utils.aoa_to_sheet([head, ...rows.map(r => [r.client, r.clientId, num(r.noShows), num(r.cancelled), num(r.signedIn), num(r.paid), num(r.total), visEvents(r, vs.week).map(visEventText).join('; '), vs.week === 'all' ? '' : visRepeat(r, vs.week), bool(r.contacted) ? 'Yes' : '', r.notes || ''])]);
+  ws['!cols'] = [{ wch: 26 }, { wch: 14 }, { wch: 10 }, { wch: 10 }, { wch: 15 }, { wch: 11 }, { wch: 12 }, { wch: 50 }, { wch: 20 }, { wch: 10 }, { wch: 30 }];
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'No-shows & cancels');
   const tag = vs.week === 'all' ? 'all' : vs.week.replace('|', '_to_');
   XLSX.writeFile(wb, `kwc-noshows-cancels-${vs.filter.toLowerCase().replace(/[^a-z]+/g, '-')}-${tag}.xlsx`);
