@@ -8,22 +8,34 @@ const ATT_PILL = { 'Needs check': 'warn', 'Signed in': 'ok', 'No-show': 'maroon'
 const isChargeable = a => a.status === 'No-show' || a.status === 'Late cancel';
 
 function attState() {
-  UI.att = UI.att || { date: today(), filter: 'All' };
+  UI.att = UI.att || { date: today(), filter: 'All', tab: 'report', sel: new Set() };
   return UI.att;
+}
+function attTabs() {
+  const t = attState().tab;
+  return `<div class="chips" style="margin-bottom:14px">
+    <button class="chip ${t === 'report' ? 'active' : ''}" onclick="attState().tab='report';renderAttendance()">No-shows &amp; cancellations</button>
+    <button class="chip ${t === 'daily' ? 'active' : ''}" onclick="attState().tab='daily';renderAttendance()">Daily sign-in check</button></div>`;
 }
 const attDay = d => DB.attendance.filter(a => a.date === d)
   .sort((a, b) => String(a.classTime).localeCompare(b.classTime) || String(a.className).localeCompare(b.className) || String(a.client).localeCompare(b.client));
 
 function renderAttendance() {
+  if (attState().tab === 'report') return renderVisits();
   const st = attState(), d = st.date, rows = attDay(d);
   const cnt = s => rows.filter(a => a.status === s).length;
   const toSend = rows.filter(a => isChargeable(a) && !a.feeId);
   const shown = st.filter === 'All' ? rows : st.filter === 'To charge' ? toSend : rows.filter(a => a.status === st.filter);
+  const shownIds = new Set(shown.map(a => a.id));
+  [...st.sel].forEach(id => { if (!shownIds.has(id)) st.sel.delete(id); });
+  st.shown = shown;
+  const allSel = shown.length > 0 && shown.every(a => st.sel.has(a.id)), someSel = st.sel.size > 0;
   const groups = {};
   shown.forEach(a => { const k = [a.classTime, a.className, a.instructor].join('|'); (groups[k] = groups[k] || []).push(a); });
 
   $('main').innerHTML = `<div class="inner" style="max-width:1180px">
     ${modeBanner()}
+    ${attTabs()}
     <div class="hero maroon">
       <div class="eyebrow">${esc(cfg.studio)} · Daily sign-in check</div>
       <h1>Attendance <em>check</em></h1>
@@ -61,6 +73,11 @@ function renderAttendance() {
     <div class="card">
       <div class="row between"><h3>${I.list} Bookings</h3>
         <div class="chips">${['All', 'Needs check', 'Signed in', 'No-show', 'Late cancel', 'Excused', 'To charge'].map(s => `<button class="chip ${st.filter === s ? 'active' : ''}" onclick="attState().filter='${s}';renderAttendance()">${s}${s === 'Needs check' && cnt(s) ? ' · ' + cnt(s) : ''}</button>`).join('')}</div></div>
+      ${shown.length ? `<div class="row" style="margin-top:12px;gap:10px">
+        <label class="row small" style="gap:8px;cursor:pointer"><input type="checkbox" id="attAll" ${allSel ? 'checked' : ''} onchange="attSelectAll(this.checked)"> <b>Select all${st.filter === 'All' ? '' : ' shown'}</b> (${shown.length})</label>
+        <span style="flex:1"></span>
+        ${someSel ? `<span class="small muted">${st.sel.size} selected</span><button class="btn sm danger" onclick="attDeleteSelected()">${I.trash} Delete selected</button>` : ''}
+        <button class="btn sm danger" onclick="attDeleteDay()">${I.trash} Delete all for this day</button></div>` : ''}
       ${rows.length ? (Object.keys(groups).length ? Object.keys(groups).map(k => attGroup(k, groups[k])).join('') : '<div class="empty">Nothing matches this filter.</div>')
         : `<div class="empty" style="padding:34px 10px">
             <div style="font-weight:600;color:var(--ink)">No bookings for this day yet.</div>
@@ -68,6 +85,7 @@ function renderAttendance() {
             <button class="btn primary" onclick="openAttPaste()">${I.down2} Paste bookings</button></div>`}
     </div>
   </div>`;
+  const ab = $('attAll'); if (ab) ab.indeterminate = someSel && !allSel;
 }
 
 function attGroup(k, list) {
@@ -83,7 +101,9 @@ function attGroup(k, list) {
 function attRow(a) {
   const fee = a.feeId && DB.fees.find(f => f.id === a.feeId);
   const btn = (s, label) => `<button class="chip ${a.status === s ? 'active' : ''}" onclick="attSet('${jsq(a.id)}','${s}')">${label}</button>`;
-  return `<tr>
+  const on = attState().sel.has(a.id);
+  return `<tr style="${on ? 'background:var(--tanSoft)' : ''}">
+    <td style="width:34px"><input type="checkbox" ${on ? 'checked' : ''} onchange="attToggle('${jsq(a.id)}',this.checked)"></td>
     <td style="width:26%"><b>${esc(a.client)}</b>${a.membership ? `<div class="small muted">${esc(a.membership)}</div>` : ''}</td>
     <td><div class="chips">${btn('Signed in', '✓ Came')}${btn('No-show', 'No-show')}${btn('Late cancel', 'Late cancel')}${btn('Excused', 'Excused')}</div></td>
     <td style="width:16%">${a.status === 'Needs check' ? '<span class="pill warn">No sign-in</span>' : `<span class="pill ${ATT_PILL[a.status] || ''}">${esc(a.status)}</span>`}
@@ -105,6 +125,23 @@ async function attBulk(k, status) {
   if (!(await confirmBox('Mark as signed in?', `${list.length} booking${list.length === 1 ? '' : 's'} in this class will be marked as came.`, 'Mark signed in'))) return;
   await Store.upsertMany('attendance', list.map(a => Object.assign({}, a, { status })));
   renderAttendance();
+}
+function attToggle(id, on) { const s = attState().sel; on ? s.add(id) : s.delete(id); renderAttendance(); }
+function attSelectAll(on) { const st = attState(); st.sel.clear(); if (on) (st.shown || []).forEach(a => st.sel.add(a.id)); renderAttendance(); }
+async function attDeleteSelected() {
+  const st = attState(), list = (st.shown || []).filter(a => st.sel.has(a.id));
+  if (!list.length) return;
+  const names = list.map(a => a.client);
+  if (!(await confirmBox(`Delete ${list.length} booking${list.length === 1 ? '' : 's'}?`, `${names.slice(0, 8).join(', ')}${names.length > 8 ? ` and ${names.length - 8} more` : ''}\n\nThis can't be undone.`, `Delete ${list.length}`))) return;
+  await Store.removeMany('attendance', list.map(a => a.id));
+  st.sel.clear(); toast(`Deleted ${list.length} booking${list.length === 1 ? '' : 's'}`); renderAttendance();
+}
+async function attDeleteDay() {
+  const st = attState(), list = attDay(st.date);
+  if (!list.length) return;
+  if (!(await confirmBox(`Delete all ${list.length} bookings for this day?`, `${longDate(st.date)}\n\nEvery booking on this day is removed (fees already on the charge list stay there). This can't be undone.`, 'Delete all'))) return;
+  await Store.removeMany('attendance', list.map(a => a.id));
+  st.sel.clear(); toast(`Deleted ${list.length} bookings`); renderAttendance();
 }
 async function attDelete(id) {
   const a = DB.attendance.find(x => x.id === id); if (!a) return;

@@ -28,8 +28,9 @@ const TABLES = {
   attendance: ['id', 'date', 'classTime', 'className', 'instructor', 'client', 'membership', 'status', 'cancelledAt', 'notes', 'feeId', 'updated'],
   contacts: ['id', 'date', 'at', 'client', 'by', 'reason', 'status', 'notes', 'created', 'updated'],
   contactreasons: ['id', 'name', 'order', 'updated'],
+  visits: ['id', 'weekStart', 'weekEnd', 'client', 'clientId', 'paid', 'signedIn', 'noShows', 'cancelled', 'total', 'contacted', 'notes', 'file', 'imported', 'updated'],
 };
-const TAB_NAMES = { kb: 'Knowledge', sops: 'SOPs', replies: 'Replies', accounts: 'Accounts', tasks: 'Tasks', logs: 'SOD EOD Log', fees: 'Fees', feerules: 'Fee Rules', attendance: 'Attendance', contacts: 'Contact Log', contactreasons: 'Contact Reasons' };
+const TAB_NAMES = { kb: 'Knowledge', sops: 'SOPs', replies: 'Replies', accounts: 'Accounts', tasks: 'Tasks', logs: 'SOD EOD Log', fees: 'Fees', feerules: 'Fee Rules', attendance: 'Attendance', contacts: 'Contact Log', contactreasons: 'Contact Reasons', visits: 'Visit Report' };
 const HIDDEN = { accounts: true, replies: true };
 
 /* ---------- entry points ---------- */
@@ -58,6 +59,7 @@ function handle_(req) {
     case 'upsert':     return lock_(() => upsert_(table_(req.table), req.row));
     case 'upsertMany': return lock_(() => upsertMany_(table_(req.table), req.rows || []));
     case 'remove':     return lock_(() => remove_(table_(req.table), req.id));
+    case 'removeMany': return lock_(() => removeMany_(table_(req.table), req.ids || []));
     case 'secret':     return secret_(req.id);
     default: throw new Error('Unknown action: ' + req.action);
   }
@@ -160,6 +162,22 @@ function remove_(t, id) {
   const sh = sheet_(t), r = findRow_(sh, id);
   if (r > 0) sh.deleteRow(r);
   return { id: id };
+}
+
+/* delete many rows at once: groups neighbouring rows into one deleteRows call */
+function removeMany_(t, ids) {
+  const sh = sheet_(t), last = sh.getLastRow();
+  if (last < 2 || !ids.length) return { removed: 0 };
+  const want = {}; ids.forEach(id => want[String(id)] = true);
+  const col = sh.getRange(2, 1, last - 1, 1).getDisplayValues();
+  const rows = [];
+  col.forEach((r, i) => { if (want[r[0]]) rows.push(i + 2); });
+  for (let i = rows.length - 1; i >= 0;) {   // bottom-up so row numbers stay valid
+    let j = i; while (j > 0 && rows[j - 1] === rows[j] - 1) j--;
+    sh.deleteRows(rows[j], rows[i] - rows[j] + 1);
+    i = j - 1;
+  }
+  return { removed: rows.length };
 }
 
 /* passwords only travel one at a time, on request */

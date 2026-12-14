@@ -104,6 +104,7 @@ async function attImportFile(input) {
 const _renderAttendance = renderAttendance;
 renderAttendance = function () {
   _renderAttendance();
+  if (attState().tab === 'report') return;
   const d = attState().date;
   const pasteBtn = [...document.querySelectorAll('#main .hero button')].find(b => /Paste bookings/.test(b.textContent));
   if (pasteBtn) pasteBtn.insertAdjacentHTML('beforebegin', `<label class="btn tan" title="Excel or CSV from Mindbody">${I.up || I.down2} Import Excel / CSV<input type="file" class="hide" accept=".xlsx,.xls,.csv" onchange="attImportFile(this)"></label>`);

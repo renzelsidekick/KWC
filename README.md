@@ -54,7 +54,8 @@ Do 7 on each device you use. The URL and PIN are saved in that browser only.
 
 ## Attendance and fees
 
-- **Attendance**: each day, copy the class list or attendance report from Mindbody (with the header row) and click **Paste bookings**. Bookings with no sign-in are flagged. **Copy instructor message** makes a ready-to-send note for the instructors' group chat. Mark each booking Came, No-show, Late cancel or Excused, then **Add to charge list**. **Excel** downloads the day as a CSV that opens in Excel.
+- **No-shows & cancellations** (first tab on Attendance): each week, run Mindbody's **Attendance Analysis** report, export it to Excel and click **Upload Excel**. It reads Client, ID, Paid Visits, Signed-In Visits, No-Shows, Cancelled and Total Visits, and takes the report dates from the file name (you can change them before importing). The list opens on everyone who no-showed or cancelled, worst first. Filter by **No-shows**, **Cancelled**, **Not contacted** or **All clients**, tick **Contacted** and add notes, and see a **Repeat** flag for clients who also did it in earlier reports. **Copy list** and **Excel** give you the list to share. Use the tick box in the table header to **select all**, then **Delete selected**, or **Delete this report** to remove the whole week. Uploading the same dates again replaces that report.
+- **Attendance**: each day, copy the class list or attendance report from Mindbody (with the header row) and click **Paste bookings**. Bookings with no sign-in are flagged. **Copy instructor message** makes a ready-to-send note for the instructors' group chat. Mark each booking Came, No-show, Late cancel or Excused, then **Add to charge list**. **Select all** (or tick single bookings) and **Delete selected**, or **Delete all for this day**, to clear bookings. **Excel** downloads the day as a CSV that opens in Excel.
 - **Fees**: the policy is to cancel or message at least 2 hours before class. **Should I charge?** applies the rule for a single booking. The charge list tracks To charge, Charged and Waived, and **Message** copies a note for the client. Set your memberships and fee amounts under **Memberships & fees** (stored in your data, not in this repo).
 
 > Already connected a Google Sheet? Paste the new `Code.gs` into Apps Script and deploy a **New version** so the Attendance, Fees and Fee Rules tabs work.
@@ -114,6 +115,7 @@ KWC Wallan house style: one colour, navy `#1F2A44`, with light blue-grey `#E3E7E
 | `styles.css` | The KWC look (colours, fonts, layout) |
 | `app.js` | Everything the app does |
 | `attendance.js` | Daily attendance check |
+| `visits.js` | No-shows & cancellations from the Attendance Analysis Excel |
 | `fees.js` | No-show and late-cancel fees |
 | `redflag/` | Monday red flag report |
 | `contactlog/` | Contact log dashboard |

@@ -11,7 +11,7 @@
 
 /* ================= CONFIG ================= */
 const CFG_KEY = 'kwc_cfg', DB_KEY = 'kwc_db';
-const TABLES = ['kb', 'sops', 'replies', 'accounts', 'tasks', 'logs', 'fees', 'feerules', 'attendance'];
+const TABLES = ['kb', 'sops', 'replies', 'accounts', 'tasks', 'logs', 'fees', 'feerules', 'attendance', 'visits'];
 const DEFAULTS = {
   studio: 'Kilmore Wellness Centre', me: 'Renzel', manager: '', managerEmail: '',
   tz: 'Australia/Melbourne', shift: '2:00–6:00 PM', api: '', pin: '',
@@ -22,7 +22,7 @@ const TASK_CATS = ['Leads & Pipeline', 'Fees & Billing', 'Retention', 'Finance',
 const CHANNELS = ['SMS', 'Email', 'Mindbody', 'Instagram DM', 'Facebook', 'Google review', 'WhatsApp', 'Other'];
 
 let cfg = Object.assign({}, DEFAULTS, recall(CFG_KEY) || {});
-const DB = { kb: [], sops: [], replies: [], accounts: [], tasks: [], logs: [], fees: [], feerules: [], attendance: [] };
+const DB = { kb: [], sops: [], replies: [], accounts: [], tasks: [], logs: [], fees: [], feerules: [], attendance: [], visits: [] };
 const UI = {
   route: 'home', id: null,
   q: { kb: '', sops: '', accounts: '' }, cat: { kb: 'All', sops: 'All' },
@@ -148,6 +148,13 @@ const Sync = {
   async send(op) {
     if (op.op === 'upsertMany') return api('upsertMany', { table: op.table, rows: op.rows });
     if (op.op === 'remove') return api('remove', { table: op.table, id: op.id });
+    if (op.op === 'removeMany') {
+      try { return await api('removeMany', { table: op.table, ids: op.ids }); }
+      catch (e) {   // older Code.gs: delete one at a time
+        if (!/unknown action/i.test(e.message || '')) throw e;
+        for (const id of op.ids) await api('remove', { table: op.table, id });
+      }
+    }
   },
   async save(op) {
     if (this.list().length) { this.set(this.list().concat([op])); return this.flush(true); }   // keep the order
@@ -173,6 +180,7 @@ const Sync = {
       if (!DB[op.table]) return;
       if (op.op === 'upsertMany') op.rows.forEach(r => { const i = DB[op.table].findIndex(x => x.id === r.id); const n = normalise(op.table, r); if (i >= 0) DB[op.table][i] = Object.assign({}, DB[op.table][i], n); else DB[op.table].push(n); });
       if (op.op === 'remove') DB[op.table] = DB[op.table].filter(x => x.id !== op.id);
+      if (op.op === 'removeMany') { const s = new Set(op.ids); DB[op.table] = DB[op.table].filter(x => !s.has(x.id)); }
     });
   },
   shadow(t, rows) { if (!SHADOWED.includes(t)) return; const s = recall(SHADOW_KEY) || {}; s[t] = s[t] || {}; rows.forEach(r => { s[t][r.id] = r; }); store(SHADOW_KEY, s); },
@@ -249,6 +257,13 @@ const Store = {
   async remove(t, id) {
     DB[t] = DB[t].filter(x => x.id !== id);
     if (isSheet()) { Sync.unshadow(t, id); await Sync.save({ op: 'remove', table: t, id }); }
+    else this.saveLocal();
+  },
+  async removeMany(t, ids) {
+    if (!ids.length) return;
+    const s = new Set(ids);
+    DB[t] = DB[t].filter(x => !s.has(x.id));
+    if (isSheet()) { ids.forEach(id => Sync.unshadow(t, id)); await Sync.save({ op: 'removeMany', table: t, ids }); }
     else this.saveLocal();
   },
   async secret(id) {
