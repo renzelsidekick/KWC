@@ -28,7 +28,7 @@ const TABLES = {
   attendance: ['id', 'date', 'classTime', 'className', 'instructor', 'client', 'membership', 'status', 'cancelledAt', 'notes', 'feeId', 'updated'],
   contacts: ['id', 'date', 'at', 'client', 'by', 'reason', 'status', 'notes', 'created', 'updated'],
   contactreasons: ['id', 'name', 'order', 'updated'],
-  visits: ['id', 'weekStart', 'weekEnd', 'client', 'clientId', 'paid', 'signedIn', 'noShows', 'cancelled', 'total', 'contacted', 'notes', 'file', 'imported', 'updated'],
+  visits: ['id', 'weekStart', 'weekEnd', 'client', 'clientId', 'paid', 'signedIn', 'noShows', 'cancelled', 'total', 'contacted', 'notes', 'file', 'imported', 'updated', 'dates'],
 };
 const TAB_NAMES = { kb: 'Knowledge', sops: 'SOPs', replies: 'Replies', accounts: 'Accounts', tasks: 'Tasks', logs: 'SOD EOD Log', fees: 'Fees', feerules: 'Fee Rules', attendance: 'Attendance', contacts: 'Contact Log', contactreasons: 'Contact Reasons', visits: 'Visit Report' };
 const HIDDEN = { accounts: true, replies: true };

@@ -65,14 +65,59 @@ function visEvents(r, week) {
     if (!inRange(a.date) || nameKey(a.client) !== k || !/no-show|late cancel/i.test(a.status)) return;
     add(a.status, a.date, a.classTime, a.cancelledAt, a.className);
   });
+  (r.ids || [r.id]).forEach(id => { const v = DB.visits.find(x => x.id === id); visManual(v).forEach(e => add(e.kind, e.date, e.time, e.cx, e.cls)); });
   return [...seen.values()].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 }
 const visEventText = e => `${e.kind} ${fmtDay(e.date)}${e.time ? ' ' + ampm(e.time) : ''}${e.cls ? ' ' + e.cls : ''}${e.cx && e.kind !== 'No-show' ? ` (cancelled ${fmtDay(String(e.cx).slice(0, 10))} ${ampm(String(e.cx).slice(11, 16))})` : ''}`;
+function visManual(v) { if (!v || !v.dates) return []; try { const a = typeof v.dates === 'string' ? JSON.parse(v.dates) : v.dates; return Array.isArray(a) ? a : []; } catch (e) { return []; } }
 function visDatesCell(r, week) {
-  const ev = visEvents(r, week);
-  if (!issues(r)) return '';
-  if (!ev.length) return '<span class="small muted" title="Import the Cancellations Excel or the No Show / Late Cancel fee list on the Fees page to fill in dates">No dates yet</span>';
-  return ev.map(e => `<div class="small" style="margin:2px 0;white-space:nowrap"><span class="pill ${e.kind === 'No-show' ? 'bad' : 'warn'}" style="padding:1px 7px">${esc(e.kind)}</span> <b>${esc(fmtDay(e.date))}</b>${e.time ? ' ' + esc(ampm(e.time)) : ''}${e.cx && e.kind !== 'No-show' ? `<span class="muted"> · cancelled ${esc(fmtDay(String(e.cx).slice(0, 10)))} ${esc(ampm(String(e.cx).slice(11, 16)))}</span>` : ''}</div>`).join('');
+  const ev = visEvents(r, week), one = week !== 'all';
+  const addBtn = one ? `<button class="btn sm" style="margin-top:4px;padding:2px 8px" onclick="openVisDate('${jsq(r.id)}')">${I.plus} ${ev.length ? 'Add / edit' : 'Add date'}</button>` : '';
+  if (!issues(r) && !ev.length) return addBtn ? `<span class="muted small">–</span>` : '';
+  if (!ev.length) return `<div class="small" style="color:var(--bad)">Date not known yet</div>${addBtn}`;
+  return ev.map(e => `<div class="small" style="margin:2px 0;white-space:nowrap"><span class="pill ${e.kind === 'No-show' ? 'bad' : 'warn'}" style="padding:1px 7px">${esc(e.kind)}</span> <b>${esc(fmtDay(e.date))}</b>${e.time ? ' ' + esc(ampm(e.time)) : ''}${e.cx && e.kind !== 'No-show' ? `<span class="muted"> · cancelled ${esc(fmtDay(String(e.cx).slice(0, 10)))} ${esc(ampm(String(e.cx).slice(11, 16)))}</span>` : ''}</div>`).join('') + addBtn;
+}
+
+/* ---- type in the dates yourself ---- */
+function vdLine(e, i, min, max) {
+  return `<div class="row" style="gap:8px;margin-top:8px;flex-wrap:nowrap" id="vdL${i}">
+    <select class="input" id="vdK${i}" style="width:130px">${['No-show', 'Late cancel', 'Cancelled'].map(x => `<option ${e.kind === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
+    <input class="input" type="date" id="vdD${i}" style="width:160px" value="${esc(e.date || '')}" min="${esc(min || '')}" max="${esc(max || '')}" title="Class date">
+    <input class="input" type="time" id="vdT${i}" style="width:120px" value="${esc(e.time || '')}" title="Class time">
+    <input class="input" type="datetime-local" id="vdC${i}" value="${esc(String(e.cx || '').replace(' ', 'T'))}" title="When they cancelled (cancels only)">
+    <button class="icon" title="Remove" onclick="this.parentNode.remove()">${I.x}</button></div>`;
+}
+function vdAddLine(id) { const v = DB.visits.find(x => x.id === id) || {}; $('vdList').insertAdjacentHTML('beforeend', vdLine({ kind: 'No-show' }, window._vdN++, v.weekStart, v.weekEnd)); }
+function openVisDate(id) {
+  const v = DB.visits.find(x => x.id === id); if (!v) return;
+  const list = visManual(v), need = num(v.noShows) + num(v.cancelled);
+  const rows = list.length ? list : Array.from({ length: Math.max(1, need) }, (_, i) => ({ kind: i < num(v.noShows) ? 'No-show' : 'Cancelled', date: '' }));
+  window._vdN = rows.length;
+  openModal(`${modalHead('Dates · ' + v.client)}
+    <p class="small muted" style="margin-top:0">${num(v.noShows)} no-show${num(v.noShows) === 1 ? '' : 's'} and ${num(v.cancelled)} cancelled in ${esc(visWeekLabel(visWeekKey(v)))}. Add the class date for each one and, for cancels, when they cancelled. Dates from the Cancellations Excel fill in by themselves.</p>
+    <div class="row small muted" style="gap:8px;flex-wrap:nowrap;margin-top:6px"><span style="width:130px">Type</span><span style="width:160px">Class date</span><span style="width:120px">Class time</span><span>Cancelled at</span></div>
+    <div id="vdList">${rows.map((e, i) => vdLine(e, i, v.weekStart, v.weekEnd)).join('')}</div>
+    <button class="btn sm" style="margin-top:10px" onclick="vdAddLine('${jsq(id)}')">${I.plus} Add another</button>
+    ${modalFoot(`saveVisDate('${jsq(id)}')`)}`, 860);
+}
+async function saveVisDate(id) {
+  const v = DB.visits.find(x => x.id === id); if (!v) return;
+  const out = [];
+  for (let i = 0; i < (window._vdN || 0); i++) {
+    if (!$('vdL' + i)) continue;
+    const date = $('vdD' + i).value; if (!date) continue;
+    out.push({ kind: $('vdK' + i).value, date, time: $('vdT' + i).value, cx: $('vdC' + i).value.replace('T', ' ') });
+  }
+  closeModal();
+  await Store.upsert('visits', Object.assign({}, v, { dates: JSON.stringify(out) }));
+  toast(out.length ? `Saved ${out.length} date${out.length === 1 ? '' : 's'}` : 'Dates cleared'); renderVisits();
+}
+
+/* ---- Mindbody Cancellations Excel straight from this page (saved on the Fees list too) ---- */
+async function visImportCancels(input) {
+  const rf = renderFees; renderFees = () => {};
+  try { await importCancellations(input); } finally { renderFees = rf; }
+  renderVisits();
 }
 
 /* how many OTHER imported weeks this client also no-showed or cancelled */
@@ -121,6 +166,7 @@ function renderVisits() {
           ${weeks.map(k => `<option value="${esc(k)}" ${vs.week === k ? 'selected' : ''}>${esc(visWeekLabel(k))}</option>`).join('')}
           ${weeks.length > 1 ? `<option value="all" ${vs.week === 'all' ? 'selected' : ''}>All reports added up</option>` : ''}</select>` : ''}
         <span style="flex:1"></span>
+        ${weeks.length ? `<label class="btn" title="Mindbody → Reports → Cancellations → Excel. Fills in the cancel dates.">${I.up} Cancellations Excel (dates)<input type="file" class="hide" accept=".xlsx,.xls" onchange="visImportCancels(this)"></label>` : ''}
         <label class="btn tan" title="Mindbody → Reports → Attendance Analysis → Excel">${I.up} Upload Excel<input type="file" class="hide" accept=".xlsx,.xls,.csv" onchange="visImportFile(this)"></label>
       </div>
     </div>
@@ -156,9 +202,9 @@ function renderVisits() {
       : `<div class="tablewrap" style="margin-top:8px"><table style="min-width:1040px">
         <thead><tr>
           <th style="width:34px"><input type="checkbox" title="Select all shown" ${allSel ? 'checked' : ''} onchange="visSelectAll(this.checked)"></th>
-          <th>Client</th><th>ID</th><th style="text-align:center">No-shows</th><th style="text-align:center">Cancelled</th>
+          <th>Client</th><th style="min-width:220px">No-show / cancel dates</th><th>ID</th><th style="text-align:center">No-shows</th><th style="text-align:center">Cancelled</th>
           <th style="text-align:center">Signed in</th><th style="text-align:center">Paid</th><th style="text-align:center">Total</th>
-          <th style="min-width:200px">Dates</th><th>Flags</th><th style="text-align:center">Contacted</th><th>Notes</th><th></th></tr></thead>
+          <th>Flags</th><th style="text-align:center">Contacted</th><th>Notes</th><th></th></tr></thead>
         <tbody>${shown.map(r => visRow(r, vs)).join('')}</tbody></table></div>
         <div class="small muted" style="margin-top:8px">Showing ${shown.length} client${shown.length === 1 ? '' : 's'}. Tick the box in the header to select everyone shown.</div>`}
     </div>
@@ -177,10 +223,10 @@ function visRow(r, vs) {
   return `<tr style="${vs.sel.has(r.id) ? 'background:var(--tanSoft)' : ''}">
     <td><input type="checkbox" ${vs.sel.has(r.id) ? 'checked' : ''} onchange="visToggle('${jsq(r.id)}',this.checked)"></td>
     <td><b>${esc(r.client)}</b></td>
+    <td>${visDatesCell(r, vs.week)}</td>
     <td class="small muted">${esc(r.clientId || '')}</td>
     ${cell(ns, 'bad')}${cell(cx, 'warn')}
     <td style="text-align:center">${num(r.signedIn)}</td><td style="text-align:center">${num(r.paid)}</td><td style="text-align:center"><b>${num(r.total)}</b></td>
-    <td>${visDatesCell(r, vs.week)}</td>
     <td>${flags.join(' ')}</td>
     <td style="text-align:center">${one ? `<input type="checkbox" ${bool(r.contacted) ? 'checked' : ''} onchange="visSet('${jsq(r.id)}','contacted',this.checked)">` : (r.contacted ? I.check.replace('<svg', '<svg style="width:15px;color:var(--ok)"') : '')}</td>
     <td style="width:20%">${one ? `<input class="input" value="${esc(r.notes || '')}" placeholder="Note…" onchange="visSet('${jsq(r.id)}','notes',this.value)">` : `<span class="small">${esc(r.notes || '')}</span>`}</td>
@@ -287,6 +333,13 @@ async function visImportFile(input) {
   const file = input.files[0]; input.value = ''; if (!file) return;
   toast('Reading ' + file.name + '…');
   let sh; try { sh = await readSheet(file); } catch (e) { return toast(e.message); }
+  if (sh.headers.some(h => /cancel date\/time/i.test(h))) {   // that's the Cancellations report: use it for dates
+    const dt = new DataTransfer(); dt.items.add(file);
+    const fake = { files: dt.files, value: '' };
+    const rf = renderFees; renderFees = () => {};
+    try { await importCancellations(fake); } finally { renderFees = rf; }
+    return renderVisits();
+  }
   const p = visParse(sh);
   if (p.missing.length) return openModal(`${modalHead('Columns not found')}<p>${esc(file.name)} is missing: <b>${esc(p.missing.join(', '))}</b>.</p>
     <p class="small muted">Columns in the file: ${esc(p.headers.join(', ') || 'none')}.<br>Use Mindbody's <b>Attendance Analysis</b> report exported to Excel.</p>
