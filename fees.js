@@ -268,7 +268,7 @@ function feeRow(r) {
     <td style="text-align:center"><input type="checkbox" class="chk" title="Invoice sent" ${bool(r.invoiced) ? 'checked' : ''} onchange="setFee('${id}',{invoiced:this.checked})"></td>
     <td style="text-align:center"><input type="checkbox" class="chk" title="Charged in Mindbody" ${r.status === 'Charged' ? 'checked' : ''} ${r.status === 'Waived' ? 'disabled' : ''} onchange="setFee('${id}',{status:this.checked?'Charged':'To charge',chargedOn:this.checked?today():''})"></td>
     <td style="white-space:nowrap;text-align:right">
-      <button class="icon" title="Copy invoice for ${esc(r.client)}" onclick="copyInvoice('${jsq(nm(r.client))}',this)">${I.mail}</button>
+      <button class="icon" title="Copy invoice email for ${esc(r.client)}" onclick="copyInvoice('${jsq(nm(r.client))}',this)">${I.mail}</button><button class="icon" title="Copy invoice SMS for ${esc(r.client)}" onclick="copyInvoice('${jsq(nm(r.client))}',this,'sms')">${I.chat}</button>
       ${r.status === 'Waived' ? `<button class="btn sm" onclick="setFee('${id}',{status:'To charge'})">Restore</button>` : `<button class="btn sm" title="Don't charge" onclick="waiveFee('${id}')">Don't charge</button>`}
       <button class="icon" title="Delete" onclick="deleteFee('${id}')">${I.trash}</button></td></tr>`;
 }
@@ -309,15 +309,32 @@ function invoiceText(items) {
   }).join('\n\n');
   return `Subject: Late cancellation / no-show fee · ${shortDate(F.from)} – ${shortDate(F.to)}\n\nHi ${first},\n\nAs per our booking policy, classes need to be cancelled at least ${H} hours before the start time. A fee applies to late cancellations (less than ${H} hours' notice) and no-shows. The following ${items.length === 1 ? 'booking' : 'bookings'} between ${shortDate(F.from)} and ${shortDate(F.to)} ${items.length === 1 ? 'was' : 'were'} not cancelled in time:\n\n${lines}\n\nTotal: ${money(total) || '$0'}, charged to your account on file.\n\nEARLY CANCEL REMINDER: to avoid a fee, please cancel through the app or let us know at least ${H} hours before your class. This also frees up your spot for someone on the waitlist.\n\nIf you think something here isn't right, just reply to this email and we'll look into it.\n\nKind regards,\n${cfg.me || 'The team'}\n${cfg.studio}`;
 }
+/* short text message version of the invoice */
+function invoiceSms(items) {
+  const H = feeHours(), first = String(items[0].client).split(' ')[0];
+  const total = items.reduce((s, r) => s + num(r.i.amount), 0);
+  const day = (d, t) => d ? parseYmd(d).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }) + (t ? ' ' + ampm(t) : '') : '';
+  const one = r => { const [cd, ct] = String(r.cancelledAt || '').split(' ');
+    return `${r.i.what === 'No-show' ? 'no-show' : 'late cancel'} for ${r.className ? r.className + ' on ' : ''}${day(r.classDate, r.classTime)}${cd ? ` (cancelled ${day(cd, ct)})` : ''} · ${money(r.i.amount) || '$0'}`; };
+  const solo = r => { const [cd, ct] = String(r.cancelledAt || '').split(' ');
+    return `a ${money(r.i.amount) || '$0'} ${r.i.what === 'No-show' ? 'no-show' : 'late cancel'} fee has been charged to your account on file for ${r.className ? r.className + ' on ' : ''}${day(r.classDate, r.classTime)}${cd ? ` (cancelled ${day(cd, ct)})` : ''}.`; };
+  const body = items.length === 1 ? solo(items[0])
+    : `these fees have been charged to your account on file:\n${items.map(r => '• ' + one(r)).join('\n')}\nTotal: ${money(total) || '$0'}`;
+  return `Hi ${first}, it's ${cfg.me || 'the team'} from ${cfg.studio || 'KWC'}. Just a heads up that ${body}\n\nPlease cancel at least ${H} hours before class to avoid a fee. If you think this isn't right, just reply and we'll look into it. Thanks!`;
+}
 function invoicesHtml(toCharge) {
   const g = clientGroups(toCharge), keys = Object.keys(g);
   if (!keys.length) return '<div class="empty" style="margin-top:14px">No invoices to send for this week.</div>';
-  return `<div class="small muted" style="margin:12px 0">One invoice per client, with every class they missed or late-cancelled this week. Copy it into the Mindbody email invoice (or your email), then tick <b>Invoice sent</b>.</div>
-    <div class="grid g2">${keys.map(k => { const items = g[k], sent = items.every(r => bool(r.invoiced));
+  const F = fState(); F.invMode = F.invMode || {};
+  return `<div class="small muted" style="margin:12px 0">One invoice per client, with every class they missed or late-cancelled this week. Choose <b>Email</b> or <b>SMS</b>, copy it into Mindbody (or your email / phone), then tick <b>Sent</b>.</div>
+    <div class="grid g2">${keys.map(k => { const items = g[k], sent = items.every(r => bool(r.invoiced)), sms = F.invMode[k] === 'sms';
       return `<div class="card" style="box-shadow:none"><div class="row between"><div><b>${esc(items[0].client)}</b><div class="small muted">${items.length} item${items.length === 1 ? '' : 's'} · ${esc(money(items.reduce((s, r) => s + num(r.i.amount), 0)) || '$0')}</div></div>
-        <div class="row" style="gap:6px"><button class="btn sm primary" onclick="copyInvoice('${jsq(k)}',this)">${I.copy} Copy invoice</button>
-          <label class="row small" style="gap:6px"><input type="checkbox" class="chk" ${sent ? 'checked' : ''} onchange="markInvoiced('${jsq(k)}',this.checked)"> Sent</label></div></div>
-        <pre class="small" style="white-space:pre-wrap;font-family:inherit;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0 0;max-height:260px;overflow:auto">${esc(invoiceText(items))}</pre></div>`; }).join('')}</div>`;
+        <label class="row small" style="gap:6px"><input type="checkbox" class="chk" ${sent ? 'checked' : ''} onchange="markInvoiced('${jsq(k)}',this.checked)"> Sent</label></div>
+        <div class="row between" style="margin-top:10px;gap:8px">
+          <div class="chips"><button class="chip ${sms ? '' : 'active'}" onclick="fState().invMode['${jsq(k)}']='email';renderFees()">${I.mail} Email</button><button class="chip ${sms ? 'active' : ''}" onclick="fState().invMode['${jsq(k)}']='sms';renderFees()">${I.chat} SMS</button></div>
+          <div class="row" style="gap:6px"><button class="btn sm ${sms ? '' : 'primary'}" onclick="copyInvoice('${jsq(k)}',this)">${I.copy} Copy email</button><button class="btn sm ${sms ? 'primary' : ''}" onclick="copyInvoice('${jsq(k)}',this,'sms')">${I.copy} Copy SMS</button></div></div>
+        ${sms ? `<div class="small muted" style="margin-top:6px">${invoiceSms(items).length} characters${invoiceSms(items).length > 160 ? ` · ${Math.ceil(invoiceSms(items).length / 153)} SMS parts` : ''}</div>` : ''}
+        <pre class="small" style="white-space:pre-wrap;font-family:inherit;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0 0;max-height:260px;overflow:auto">${esc(sms ? invoiceSms(items) : invoiceText(items))}</pre></div>`; }).join('')}</div>`;
 }
 function weekToCharge() {
   const F = fState();
@@ -325,10 +342,10 @@ function weekToCharge() {
     .filter(r => r.i.final && r.status !== 'Waived' && r.status !== 'Charged')
     .sort((a, b) => String(a.classDate + a.classTime).localeCompare(b.classDate + b.classTime));
 }
-function copyInvoice(key, btn) {
+function copyInvoice(key, btn, mode) {
   const items = weekToCharge().filter(r => nm(r.client) === key);
   if (!items.length) return toast('Nothing to invoice for this client this week');
-  copyText(invoiceText(items), 'Invoice', btn);
+  copyText(mode === 'sms' ? invoiceSms(items) : invoiceText(items), mode === 'sms' ? 'SMS' : 'Email', btn);
 }
 async function markInvoiced(key, on) {
   const items = weekToCharge().filter(r => nm(r.client) === key);
