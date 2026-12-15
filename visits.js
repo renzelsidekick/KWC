@@ -109,8 +109,10 @@ async function saveVisDate(id) {
     out.push({ kind: $('vdK' + i).value, date, time: $('vdT' + i).value, cx: $('vdC' + i).value.replace('T', ' ') });
   }
   closeModal();
-  await Store.upsert('visits', Object.assign({}, v, { dates: JSON.stringify(out) }));
-  toast(out.length ? `Saved ${out.length} date${out.length === 1 ? '' : 's'}` : 'Dates cleared'); renderVisits();
+  const saved = await Store.upsert('visits', Object.assign({}, v, { dates: JSON.stringify(out) }));
+  toast(out.length ? `Saved ${out.length} date${out.length === 1 ? '' : 's'}` : 'Dates cleared');
+  await syncVisitFees(saved);
+  renderVisits();
 }
 
 /* ---- Mindbody Cancellations Excel straight from this page (saved on the Fees list too) ---- */

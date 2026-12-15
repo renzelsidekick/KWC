@@ -143,7 +143,8 @@ function feeInfo(x) {
     else if (breach) { what = 'Late cancel'; notice = 'Only ' + mins2txt(mins) + ' notice'; }
     else { what = onList ? (/no.?show/i.test(x.type) ? 'No-show' : 'Late cancel') : 'Early cancel'; notice = mins2txt(mins) + ' notice (early cancel)'; }
   } else { what = /late/i.test(x.type) ? 'Late cancel' : 'No-show'; notice = what === 'No-show' ? 'Didn\'t come, no cancellation' : 'No cancellation time recorded'; }
-  const final = breach || onList || (manual && x.status !== 'No fee');
+  const fromAtt = hasSrc(x, 'attendance') && /no.?show|late/i.test(x.type || '');
+  const final = breach || onList || fromAtt || (manual && x.status !== 'No fee');
   const flags = [];
   if (onList && !isNaN(mins) && !breach) flags.push('On Mindbody\'s list, but cancelled with ' + H + '+ hours notice. Check before charging');
   if (onList && String(x.amount).trim() !== '' && !num(x.amount)) flags.push('Mindbody shows a $0 fee');
@@ -195,13 +196,15 @@ function renderFees() {
       </div>
     </div>
 
+    ${feeAttBanner(F)}
     <div class="grid g2 mb">
       <div class="card"><div class="row between"><h3>${I.down2} 1 · Cancellations report</h3>${nCx ? `<span class="pill ok">${nCx} this week</span>` : ''}</div>
         <div class="small muted" style="margin:6px 0 12px">Mindbody → Reports → <b>Cancellations</b> for the week, then <b>Excel</b>. Choose the .xls file here. Anyone who cancelled less than ${H} hours before class, or after it started, goes on the final list.</div>
         <label class="btn primary block">${I.up || I.down2} Import Cancellations (Excel)<input type="file" class="hide" accept=".xls,.xlsx" onchange="importCancellations(this)"></label></div>
       <div class="card"><div class="row between"><h3>${I.down2} 2 · No-show / late-cancel fee list</h3>${nList ? `<span class="pill ok">${nList} this week</span>` : ''}</div>
-        <div class="small muted" style="margin:6px 0 12px">Mindbody → Settings → Clients → <b>No Show / Late Cancel Fees</b>. Screenshot the Member Details table (Win + Shift + S), then import it here. Everyone on it goes on the final list.</div>
-        <button class="btn primary block" onclick="openScreenImport()">${I.up || I.down2} Import fee list (screenshot)</button></div>
+        <div class="small muted" style="margin:6px 0 12px">Mindbody → Settings → Clients → <b>No Show / Late Cancel Fees</b>. Put the names (and class date, time, fee type, fee) in your Excel sheet, then import it here. Everyone on it goes on the final list.</div>
+        <label class="btn primary block">${I.up || I.down2} Import fee list (Excel)<input type="file" class="hide" accept=".xlsx,.xls,.csv" onchange="importFeeListXlsx(this)"></label>
+        <div class="small" style="margin-top:6px;text-align:right"><a href="#" onclick="openScreenImport();return false">Use a screenshot instead</a></div></div>
     </div>
 
     <div class="card">
@@ -252,7 +255,7 @@ function feeRow(r) {
     <td style="white-space:nowrap">${cd ? `${esc(ampm(ct))} ${esc(shortDate(cd))}` : '<span class="muted">—</span>'}</td>
     <td style="min-width:190px"><span class="pill ${pill}">${esc(i.what)}</span><div class="small muted" style="margin-top:4px">${esc(i.notice)}</div>
       ${i.flags.map(f => `<div class="small" style="margin-top:4px;color:var(--warn)">⚠ ${esc(f)}</div>`).join('')}</td>
-    <td class="small" style="white-space:nowrap">${i.fromCx ? '<div>✓ Cancellations</div>' : ''}${i.onList ? '<div>✓ Fee list</div>' : ''}${!i.fromCx && !i.onList ? '<span class="muted">Added by hand</span>' : ''}</td>
+    <td class="small" style="white-space:nowrap">${i.fromCx ? '<div>✓ Cancellations</div>' : ''}${i.onList ? '<div>✓ Fee list</div>' : ''}${hasSrc(r, 'attendance') ? '<div>✓ Attendance</div>' : ''}${!i.fromCx && !i.onList && !hasSrc(r, 'attendance') ? '<span class="muted">Added by hand</span>' : ''}</td>
     <td class="small">${esc(r.membership || '—')}${r.pricing ? `<div class="muted">${esc(r.pricing)}</div>` : ''}</td>
     <td style="white-space:nowrap"><b>${esc(money(i.amount) || '—')}</b>${i.std ? '<div class="small muted">standard</div>' : ''}</td>
     <td style="text-align:center"><input type="checkbox" class="chk" title="Invoice sent" ${bool(r.invoiced) ? 'checked' : ''} onchange="setFee('${id}',{invoiced:this.checked})"></td>
@@ -438,4 +441,85 @@ async function scrFinish() {
   await Store.upsertMany('fees', out.map(o => { const c = Object.assign({}, o); delete c.i; return c; }));
   jumpToWeek(out.map(r => r.classDate));
   toast(`Fee list: ${added} new, ${merged} matched to the Cancellations report`); renderFees();
+}
+
+
+/* ---------- fee list from Excel (replaces the screenshot) ----------
+   Reads any sheet with a name column; also class date/time, pricing option,
+   membership, cancellation time, fee and fee type when they're there.
+   Rows go into the same check-and-edit preview the screenshot used. */
+async function importFeeListXlsx(input) {
+  const file = input.files[0]; input.value = ''; if (!file) return;
+  toast('Reading ' + file.name + '…');
+  let sh; try { sh = await readSheet(file); } catch (e) { return toast(e.message); }
+  const H = sh.headers.map(h => String(h).trim().toLowerCase());
+  const find = (re, not) => H.findIndex(h => re.test(h) && !(not && not.test(h)));
+  const ix = {
+    client: find(/^(name|client|client name|member|member name|full name|customer)$/), first: find(/^first/), last: find(/^last|surname/),
+    date: find(/date/, /cancel/), time: find(/^(class )?time$|start/, /cancel/),
+    pricing: find(/pricing/), membership: find(/membership/),
+    cx: find(/cancel/), cxTime: -1, fee: find(/^fees?$|amount|fee \(|fee amount|charge/, /type/), type: find(/fee type|^type$|no.?show|late/),
+  };
+  if (ix.client < 0) ix.client = find(/name|client/, /first|last|staff|teacher|instructor|class/);
+  if (ix.client < 0 && ix.first < 0) return toast('Couldn\'t find a Name column in ' + file.name + '. Columns found: ' + sh.headers.join(', '));
+  const F = fState(), rows = [];
+  let noDate = 0;
+  sh.rows.forEach(r => {
+    const g = i => (i >= 0 && r[i] != null ? r[i] : '');
+    let client = ix.client >= 0 ? String(g(ix.client)).trim() : [g(ix.first), g(ix.last)].map(String).filter(x => x.trim()).join(' ');
+    if (!client || /^(grand )?totals?\b/i.test(client)) return;
+    if (client.includes(',')) client = client.split(',').map(x => x.trim()).filter(Boolean).reverse().join(' ');
+    const d = parseDT(g(ix.date), 'dmy'), t = ix.time >= 0 ? parseDT(g(ix.time), 'dmy') : { t: '' }, c = parseDT(g(ix.cx), 'dmy');
+    if (!d.d) noDate++;
+    const typ = String(g(ix.type));
+    rows.push({ client, classDate: d.d || F.from, classTime: t.t || d.t || '', pricing: String(g(ix.pricing)).trim(), membership: String(g(ix.membership)).trim(),
+      cancelDate: c.d || '', cancelTime: c.t || '', fee: String(g(ix.fee)).replace(/[^0-9.]/g, ''), status: /late/i.test(typ) ? 'Late Cancel' : /no.?show/i.test(typ) ? 'No Show' : (c.d ? 'Late Cancel' : 'No Show') });
+  });
+  if (!rows.length) return toast('No names found in ' + file.name);
+  openScreenImport();
+  document.querySelector('#modal h2').textContent = 'Import the fee list · ' + file.name;
+  const intro = document.querySelector('#modal .box > .small.muted'), pick = document.querySelector('#modal .box > label.btn');
+  if (intro) intro.innerHTML = 'Check each row, fix anything that needs it, then import. Everyone here goes on the final list.';
+  if (pick) pick.remove();
+  scrAdd(rows, '');
+  if (noDate) $('scrMsg').innerHTML = `<b>${rows.length}</b> row${rows.length === 1 ? '' : 's'} read. <span style="color:var(--bad)">${noDate} had no class date, so they're set to ${esc(shortDate(F.from))} (start of the week shown). Fix the dates below if you know them.</span>`;
+}
+
+/* ---------- link with the Attendance page ----------
+   1. No-shows / late cancels typed in on the Attendance report go straight onto the fee list.
+   2. A banner shows clients the Attendance report says no-showed or cancelled this week
+      who aren't on the fee list yet. */
+async function syncVisitFees(v) {
+  if (!v) return;
+  const tag = 'v:' + v.id, now = new Date().toISOString();
+  const ev = (typeof visManual === 'function' ? visManual(v) : []).filter(e => e.date);
+  const out = [], keep = new Set();
+  ev.forEach(e => {
+    const cx = String(e.cx || '').trim();
+    let type = e.kind === 'No-show' ? 'No-show' : 'Late cancel';
+    if (e.kind === 'Cancelled') { if (!cx) return; const m = e.time ? (new Date(e.date + 'T' + e.time) - new Date(cx.replace(' ', 'T'))) / 60000 : NaN; if (!(m < feeHours() * 60)) return; }
+    const rec = { client: v.client, classDate: e.date, classTime: e.time || '' };
+    const ex = findFee(rec);
+    if (ex) { keep.add(ex.id); out.push(Object.assign({}, ex, { classTime: ex.classTime || rec.classTime, cancelledAt: ex.cancelledAt || cx, className: ex.className || e.cls || '', type: ex.type || type, source: addSrc(ex, 'attendance') })); }
+    else { const id = uid(); keep.add(id); out.push(Object.assign({ id, className: e.cls || '', teacher: '', cancelledBy: '', method: '', membership: '', pricing: '', amount: '', status: 'To charge', chargedOn: '', invoiced: false, notes: '', createdAt: now }, rec, { type, cancelledAt: cx, source: 'attendance', attendanceId: tag })); }
+  });
+  const gone = DB.fees.filter(f => f.attendanceId === tag && f.source === 'attendance' && !keep.has(f.id) && f.status === 'To charge').map(f => f.id);
+  if (out.length) await Store.upsertMany('fees', out);
+  if (gone.length) await Store.removeMany('fees', gone);
+  if (out.length || gone.length) toast(`Fees page updated: ${out.length} on the fee list${gone.length ? ', ' + gone.length + ' removed' : ''}`);
+}
+function feeAttBanner(F) {
+  if (!DB.visits || !DB.visits.length) return '';
+  const rep = DB.visits.filter(v => v.weekStart <= F.to && v.weekEnd >= F.from && (num(v.noShows) + num(v.cancelled)) > 0);
+  if (!rep.length) return '';
+  const key = s => nm(String(s).includes(',') ? String(s).split(',').reverse().join(' ') : s).split(' ').sort().join(' ');
+  const onFees = new Set(DB.fees.filter(x => x.classDate >= F.from && x.classDate <= F.to).map(x => key(x.client)));
+  const ns = rep.filter(v => num(v.noShows) > 0 && !onFees.has(key(v.client)));
+  const cx = rep.filter(v => !num(v.noShows) && num(v.cancelled) > 0 && !onFees.has(key(v.client)));
+  const nsAll = rep.filter(v => num(v.noShows) > 0).length;
+  return `<div class="banner">${I.info.replace('<svg', '<svg style="width:18px;flex:none"')}<div style="flex:1">
+    <b>Attendance report for this week:</b> ${nsAll} client${nsAll === 1 ? '' : 's'} no-showed and ${rep.filter(v => num(v.cancelled) > 0).length} cancelled.
+    ${ns.length ? `<div style="margin-top:4px"><b style="color:var(--bad)">No-shows not on this fee list yet (${ns.length}):</b> ${ns.map(v => esc(v.client)).join(', ')}. Add their dates on the Attendance page and they come over here automatically.</div>` : '<div style="margin-top:4px">Every no-show from the Attendance report is on this fee list. ✓</div>'}
+    ${cx.length ? `<div class="small muted" style="margin-top:4px">Cancelled, not here yet (${cx.length}): ${cx.slice(0, 15).map(v => esc(v.client)).join(', ')}${cx.length > 15 ? '…' : ''}. Import the Cancellations report to check who cancelled late.</div>` : ''}
+    </div><a class="btn sm" href="#/attendance">Open Attendance</a></div>`;
 }

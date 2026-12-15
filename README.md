@@ -66,7 +66,8 @@ Do 7 on each device you use. The URL and PIN are saved in that browser only.
 Work it each **Tuesday or Wednesday** for the week before. The page opens on last week (Mon–Sun).
 
 1. **Import Cancellations (Excel):** Mindbody → Reports → Cancellations → Excel (.xls). Anyone who cancelled less than 2 hours before class, or after it started, goes on the final list.
-2. **Import fee list (screenshot):** Mindbody → Settings → Clients → No Show / Late Cancel Fees. Screenshot the Member Details table (Win + Shift + S) and paste it with Ctrl + V. Everyone on it goes on the final list. Check the preview, then import.
+2. **Import fee list (Excel):** Mindbody → Settings → Clients → No Show / Late Cancel Fees. Put the names in your Excel sheet (with class date, time, fee type and fee if you have them) and click **Import fee list (Excel)**. It finds the columns by name (Name or Client, Date, Time, Pricing option, Membership, Cancellation, Fee, Fee type). Check the preview, then import. Everyone on it goes on the final list. (**Use a screenshot instead** is still there if you need it.)
+   - **Linked with Attendance:** no-shows and late cancels you add dates for on the Attendance page come onto this fee list by themselves (marked ✓ Attendance). A banner at the top lists anyone the Attendance report says no-showed this week who isn't on the fee list yet.
 3. **Final list:** class date and time, cancellation date and time, notice given, which list(s) they're on, membership and fee. Warnings flag staff, $0 fees, early cancels on Mindbody's list and staff waivers.
 4. **Invoices:** one per client for the week, with each class date/time, cancellation date/time, notice and fee, plus the early-cancel reminder. Copy it, then tick **Invoice sent** and **Charged**.
 
