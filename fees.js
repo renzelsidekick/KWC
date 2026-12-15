@@ -173,7 +173,7 @@ function renderFees() {
   const shown = F.view === 'charge' ? toCharge : F.view === 'charged' ? charged : F.view === 'waived' ? waived : final;
   const isLast = F.from === weekRange(addDays(today(), -7))[0], isThis = F.from === weekRange(today())[0];
 
-  $('main').innerHTML = `<div class="inner" style="max-width:1240px">
+  $('main').innerHTML = `<div class="inner wide">
     ${modeBanner()}
     <div class="hero maroon">
       <div class="row between" style="align-items:flex-start">
@@ -222,10 +222,10 @@ function renderFees() {
       </div>
       ${F.tab === 'inv' ? invoicesHtml(toCharge) : `
       <div class="chips" style="margin:14px 0 6px">${[['charge', 'To charge · ' + toCharge.length], ['charged', 'Charged · ' + charged.length], ['waived', 'Not charging · ' + waived.length], ['all', 'All · ' + final.length]].map(([k, l]) => `<button class="chip ${F.view === k ? 'active' : ''}" onclick="UI.fee.view='${k}';renderFees()">${l}</button>`).join('')}</div>
-      ${shown.length ? `<div class="tablewrap"><table style="min-width:1320px"><thead><tr><th>Class</th><th>Client</th><th>Cancelled</th><th>What happened</th><th>On list</th><th>Membership</th><th>Fee</th><th style="min-width:200px">Notes</th><th style="text-align:center">Invoice</th><th style="text-align:center">Charged</th><th></th></tr></thead><tbody>${shown.map(feeRow).join('')}</tbody></table></div>`
+      ${shown.length ? `<div class="tablewrap"><table class="resp" style="min-width:1320px"><thead><tr><th>Class</th><th>Client</th><th>Cancelled</th><th>What happened</th><th>On list</th><th>Membership</th><th>Fee</th><th style="min-width:150px">Notes</th><th style="text-align:center">Invoice</th><th style="text-align:center">Charged</th><th></th></tr></thead><tbody>${shown.map(feeRow).join('')}</tbody></table></div>`
         : `<div class="empty">${rows.length ? 'Nothing here.' : 'No imports for this week yet. Start with the Cancellations report, then the fee list screenshot.'}</div>`}
       ${early.length ? `<details class="raw" style="margin-top:14px"><summary>Early cancels, no fee · ${early.length} (cancelled ${H}+ hours before)</summary>
-        <div class="tablewrap"><table style="min-width:760px;margin-top:8px"><tbody>${early.map(r => `<tr><td style="white-space:nowrap">${esc(longDT(r.classDate, r.classTime))}</td><td><b style="font-weight:600">${esc(r.client)}</b></td><td class="small">${esc(r.className || '')}</td><td class="small">Cancelled ${esc(longDT(...String(r.cancelledAt).split(' ')))}</td><td class="small muted">${esc(r.i.notice)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`}
+        <div class="tablewrap"><table class="resp" style="min-width:760px;margin-top:8px"><tbody>${early.map(r => `<tr><td style="white-space:nowrap">${esc(longDT(r.classDate, r.classTime))}</td><td><b style="font-weight:600">${esc(r.client)}</b></td><td class="small">${esc(r.className || '')}</td><td class="small">Cancelled ${esc(longDT(...String(r.cancelledAt).split(' ')))}</td><td class="small muted">${esc(r.i.notice)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`}
     </div>
     ${pastWeeksHtml()}
   </div>`;
@@ -238,7 +238,7 @@ function pastWeeksHtml() {
   if (!keys.length) return '';
   return `<div class="card mt"><h3>${I.cal} Past weeks</h3>
     <div class="small muted" style="margin-top:2px">Every week you've worked. Open one to see its final list and invoices again, or download it for Excel.</div>
-    <div class="tablewrap" style="margin-top:10px"><table style="min-width:760px"><thead><tr><th>Week</th><th>On final list</th><th>Still to charge</th><th>Charged</th><th>Not charging</th><th>Invoices sent</th><th></th></tr></thead><tbody>
+    <div class="tablewrap" style="margin-top:10px"><table class="resp" style="min-width:760px"><thead><tr><th>Week</th><th>On final list</th><th>Still to charge</th><th>Charged</th><th>Not charging</th><th>Invoices sent</th><th></th></tr></thead><tbody>
     ${keys.map(w => { const l = weeks[w], to = l.filter(r => r.status !== 'Charged' && r.status !== 'Waived'), ch = l.filter(r => r.status === 'Charged');
       return `<tr${w === F.from ? ' style="background:var(--soft)"' : ''}><td style="white-space:nowrap"><b>${esc(shortDate(w))} – ${esc(shortDate(addDays(w, 6)))}</b>${w === F.from ? ' <span class="pill">Showing</span>' : ''}</td>
         <td>${l.length}</td><td>${to.length ? `<span class="pill warn">${to.length} · ${esc(money(to.reduce((s, r) => s + num(r.i.amount), 0)) || '$0')}</span>` : '<span class="pill ok">Done</span>'}</td>
@@ -253,12 +253,12 @@ function feeRow(r) {
     <td style="white-space:nowrap"><b>${esc(ampm(r.classTime) || '—')}</b> ${esc(shortDate(r.classDate))}<div class="small muted">${esc(parseYmd(r.classDate).toLocaleDateString('en-AU', { weekday: 'long' }))}${r.className ? ' · ' + esc(r.className) : ''}</div>${r.teacher ? `<div class="small muted">${esc(r.teacher)}</div>` : ''}</td>
     <td><b style="font-weight:600">${esc(r.client)}</b></td>
     <td style="white-space:nowrap">${cd ? `${esc(ampm(ct))} ${esc(shortDate(cd))}` : '<span class="muted">—</span>'}</td>
-    <td style="min-width:190px"><span class="pill ${pill}">${esc(i.what)}</span><div class="small muted" style="margin-top:4px">${esc(i.notice)}</div>
+    <td style="min-width:150px"><span class="pill ${pill}">${esc(i.what)}</span><div class="small muted" style="margin-top:4px">${esc(i.notice)}</div>
       ${i.flags.map(f => `<div class="small" style="margin-top:4px;color:var(--warn)">⚠ ${esc(f)}</div>`).join('')}</td>
     <td class="small" style="white-space:nowrap">${i.fromCx ? '<div>✓ Cancellations</div>' : ''}${i.onList ? '<div>✓ Fee list</div>' : ''}${hasSrc(r, 'attendance') ? '<div>✓ Attendance</div>' : ''}${!i.fromCx && !i.onList && !hasSrc(r, 'attendance') ? '<span class="muted">Added by hand</span>' : ''}</td>
     <td class="small">${esc(r.membership || '—')}${r.pricing ? `<div class="muted">${esc(r.pricing)}</div>` : ''}</td>
     <td style="white-space:nowrap"><b>${esc(money(i.amount) || '—')}</b>${i.std ? '<div class="small muted">standard</div>' : ''}</td>
-    <td><textarea class="input" rows="2" style="min-width:190px;font-size:12.5px;resize:vertical" placeholder="Add a note…" onchange="feeNote('${id}',this)">${esc(r.notes || '')}</textarea></td>
+    <td><textarea class="input" rows="2" style="min-width:140px;font-size:12.5px;resize:vertical" placeholder="Add a note…" onchange="feeNote('${id}',this)">${esc(r.notes || '')}</textarea></td>
     <td style="text-align:center"><input type="checkbox" class="chk" title="Invoice sent" ${bool(r.invoiced) ? 'checked' : ''} onchange="setFee('${id}',{invoiced:this.checked})"></td>
     <td style="text-align:center"><input type="checkbox" class="chk" title="Charged in Mindbody" ${r.status === 'Charged' ? 'checked' : ''} ${r.status === 'Waived' ? 'disabled' : ''} onchange="setFee('${id}',{status:this.checked?'Charged':'To charge',chargedOn:this.checked?today():''})"></td>
     <td style="white-space:nowrap;text-align:right">

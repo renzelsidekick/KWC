@@ -148,7 +148,7 @@ function renderVisits() {
   const allSel = shown.length > 0 && shown.every(r => vs.sel.has(r.id)), someSel = vs.sel.size > 0;
   const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '0%';
 
-  $('main').innerHTML = `<div class="inner" style="max-width:1180px">
+  $('main').innerHTML = `<div class="inner wide">
     ${modeBanner()}
     ${attTabs()}
     <div class="hero maroon">
@@ -201,10 +201,10 @@ function renderVisits() {
           <div class="small" style="margin:6px 0 14px">In Mindbody, run <b>Attendance Analysis</b> for the week, export it to Excel, and upload it here.<br>Columns used: Client, ID, Paid Visits, Signed-In Visits, No-Shows, Cancelled, Total Visits.</div>
           <label class="btn primary">${I.up} Upload Excel<input type="file" class="hide" accept=".xlsx,.xls,.csv" onchange="visImportFile(this)"></label></div>`
       : !shown.length ? `<div class="empty" style="margin-top:12px">${q ? 'No client matches that search.' : vs.filter === 'Not contacted' ? 'Everyone on the list has been contacted. 🎉' : 'Nobody in this group for this report.'}</div>`
-      : `<div class="tablewrap" style="margin-top:8px"><table style="min-width:1040px">
+      : `<div class="tablewrap" style="margin-top:8px"><table class="resp" style="min-width:1040px">
         <thead><tr>
           <th style="width:34px"><input type="checkbox" title="Select all shown" ${allSel ? 'checked' : ''} onchange="visSelectAll(this.checked)"></th>
-          <th>Client</th><th style="min-width:220px">No-show / cancel dates</th><th>ID</th><th style="text-align:center">No-shows</th><th style="text-align:center">Cancelled</th>
+          <th>Client</th><th style="min-width:190px">No-show / cancel dates</th><th>ID</th><th style="text-align:center">No-shows</th><th style="text-align:center">Cancelled</th>
           <th style="text-align:center">Signed in</th><th style="text-align:center">Paid</th><th style="text-align:center">Total</th>
           <th>Flags</th><th style="text-align:center">Contacted</th><th>Notes</th><th></th></tr></thead>
         <tbody>${shown.map(r => visRow(r, vs)).join('')}</tbody></table></div>

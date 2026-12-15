@@ -329,3 +329,31 @@ td{border-color:var(--line)}
 a{color:var(--navy)}
 @media (max-width:900px){ .hero h1{font-size:26px} .hero .stats div{padding-right:16px;margin-right:16px;margin-bottom:8px} .rbtn.active{background:#fff} }
 .bar i{background:var(--navy)}
+
+/* ---- wide dashboards (Attendance, Fees): use the whole screen, no sideways scroll ---- */
+.inner.wide{max-width:none;padding-left:24px;padding-right:24px}
+@media (min-width:861px){
+  table.resp{min-width:0!important;table-layout:auto}
+  table.resp th,table.resp td{padding:8px 7px}
+  table.resp th{font-size:10px;letter-spacing:.06em}
+}
+@media (min-width:861px) and (max-width:1350px){ table.resp{font-size:13px} table.resp .pill{padding:2px 7px;font-size:11px} table.resp .btn.sm{padding:4px 8px} }
+/* ---- phones: every row becomes a card ---- */
+@media (max-width:860px){
+  .inner.wide{padding:14px 10px 30px}
+  .tablewrap:has(table.resp){overflow-x:visible}
+  table.resp{min-width:0!important;border-collapse:separate}
+  table.resp thead{display:none}
+  table.resp tr{display:block;border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:0 0 10px;background:#fff}
+  table.resp td{display:block;position:relative;border:0;padding:6px 0 6px 40%;width:auto!important;min-width:0!important;text-align:right!important;white-space:normal!important;overflow-wrap:anywhere;min-height:30px}
+  table.resp td::before{content:attr(data-label);position:absolute;left:0;top:8px;width:38%;text-align:left;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  table.resp td:empty{display:none}
+  table.resp td:not([data-label]),table.resp td[data-label=""]{padding-left:0;text-align:left!important}
+  table.resp td:not([data-label])::before,table.resp td[data-label=""]::before{display:none}
+  table.resp td .chips{justify-content:flex-end}
+  table.resp td textarea,table.resp td input.input{min-width:0!important;width:100%}
+  table.resp td:last-child{border-top:1px solid var(--line);margin-top:4px;padding-top:8px;text-align:right!important}
+  .hero .row{flex-wrap:wrap}
+  .grid.g3,.grid.g2{grid-template-columns:minmax(0,1fr)}
+  .card > .row.between{flex-wrap:wrap;gap:10px}
+}

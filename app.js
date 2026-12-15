@@ -1238,6 +1238,16 @@ async function pushAll(data) {
 }
 I.up = sv('<path d="M12 21V9M7 14l5-5 5 5M5 3h14"/>');
 
+/* label table cells from their column headings, so phone cards show "Client: …" */
+function labelTables(root) {
+  (root || document).querySelectorAll('table.resp').forEach(t => {
+    const heads = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
+    if (!heads.length) return;
+    t.querySelectorAll('tbody tr').forEach(tr => [...tr.cells].forEach((td, i) => { if (!td.hasAttribute('data-label')) td.setAttribute('data-label', heads[i] || ''); }));
+  });
+}
+new MutationObserver(() => labelTables($('main'))).observe(document.getElementById('main'), { childList: true, subtree: true });
+
 /* ================= BOOT ================= */
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 async function boot() {

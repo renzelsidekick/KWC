@@ -33,7 +33,7 @@ function renderAttendance() {
   const groups = {};
   shown.forEach(a => { const k = [a.classTime, a.className, a.instructor].join('|'); (groups[k] = groups[k] || []).push(a); });
 
-  $('main').innerHTML = `<div class="inner" style="max-width:1180px">
+  $('main').innerHTML = `<div class="inner wide">
     ${modeBanner()}
     ${attTabs()}
     <div class="hero maroon">
@@ -96,7 +96,7 @@ function attGroup(k, list) {
       <div><b>${esc(ampm(time) || 'No time')}</b> · ${esc(cls || 'Class')}${ins ? ` <span class="muted">with ${esc(ins)}</span>` : ''}</div>
       <div class="row small">${need ? `<span class="pill warn">${need} not signed in</span>` : '<span class="pill ok">All checked</span>'}
         ${need ? `<button class="btn sm" onclick="attBulk('${jsq(k)}','Signed in')">Mark rest signed in</button>` : ''}</div></div>
-    <div class="tablewrap"><table style="min-width:820px"><tbody>${list.map(attRow).join('')}</tbody></table></div></div>`;
+    <div class="tablewrap"><table class="resp" style="min-width:820px"><tbody>${list.map(attRow).join('')}</tbody></table></div></div>`;
 }
 function attRow(a) {
   const fee = a.feeId && DB.fees.find(f => f.id === a.feeId);
