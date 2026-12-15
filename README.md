@@ -80,6 +80,8 @@ Open **https://renzelsidekick.github.io/KWC/redflag/** (or **Red flags** in the 
 1. Each Monday, click **Upload Excel** and choose the `KWC Zero Sessions Red Flag … .xlsx` file (or drop it on the page).
 2. The dashboard shows the week by **membership**, by **class type**, and **all clients**. Click any client to see every detail, call, text or email them, and tick **Followed up** with a note.
 3. **History** keeps up to 26 weeks so you can see who is flagged week after week.
+4. **Follow-ups** shows who still needs contacting. Mark each client as **SMS sent**, **Email sent** or **Called**, record the outcome, and use **Copy** to paste a personalised message into Mindbody.
+5. **Templates** holds your SMS and email wording. Words in {curly brackets} like {first}, {pricing} and {lastvisit} are filled in from each client's row in the Excel.
 
 The Excel is read inside your browser. Client details are saved only in that browser on that computer, never in this repo. Don't upload the Excel files to GitHub.
 

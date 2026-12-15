@@ -278,13 +278,15 @@ function render() {
   renderWeekSel();
   const rep = current();
   const main = $('#main');
-  if (!rep && r !== 'history') { main.innerHTML = emptyView(); return; }
+  if (!rep && r !== 'history' && r !== 'templates') { main.innerHTML = emptyView(); return; }
   if (rep) enrich(rep);
   if (r === 'memberships' || r === 'classes') {
     const kind = r === 'memberships' ? 'm' : 'c';
     main.innerHTML = a ? groupDetail(rep, kind, a) : groupIndex(rep, kind);
   } else if (r === 'clients') main.innerHTML = clientsView(rep);
   else if (r === 'history') main.innerHTML = historyView();
+  else if (r === 'followups') main.innerHTML = followupsView(rep);
+  else if (r === 'templates') main.innerHTML = templatesView(rep);
   else main.innerHTML = overview(rep);
   window.scrollTo(0, 0);
   requestAnimationFrame(() => {
@@ -353,7 +355,7 @@ function overview(rep) {
   const L = rep.clients, ct = counts(L), n = L.length;
   const total = rep.total || 0;
   const repeat = L.filter(c => c.streak > 1).length, fresh = L.filter(c => c.isNew).length;
-  const done = L.filter(c => fu(c).done).length;
+  const done = L.filter(contacted).length;
   const mg = groupsOf(rep, 'm'), cg = groupsOf(rep, 'c');
   const priority = L.filter(c => c.status !== 'back').sort((a, b) => (b.auto - a.auto) || (b.streak - a.streak) || ((b.days ?? 999) - (a.days ?? 999))).slice(0, 8);
   const prevRep = S.reports[addDays(rep.week.start, -7)];
@@ -372,7 +374,7 @@ function overview(rep) {
   </div>
   <div class="grid g-side mt">
     <div class="card"><div class="card-h"><div><h3>By class type</h3><div class="small muted">Service category of each client's last visit</div></div><a class="btn sm" href="#/classes">Open</a></div>${bars(cg.slice(0, 10), 'c', rep)}</div>
-    <div class="card"><div class="card-h"><div><h3>Call these first</h3><div class="small muted">Auto-renewing and longest away · ${done} of ${n} followed up</div></div></div>
+    <div class="card"><div class="card-h"><div><h3>Call these first</h3><div class="small muted">Auto-renewing and longest away · ${done} of ${n} contacted · <a href="#/followups">Follow-ups</a></div></div></div>
       <div class="bars">${priority.map(c => `<a class="bar" style="grid-template-columns:1fr auto" href="javascript:void 0" onclick="openClient('${esc(c.key)}')">
         <span class="nm">${esc(c.name)}<small>${esc(c.groups.join(', ') || '—')}${c.auto ? ' · auto-renew' : ''}</small></span>
         <span>${repeatTag(c)} ${c.days != null ? `<b>${c.days}</b> <span class="muted small">days</span>` : '<span class="muted small">none in 12m</span>'}</span></a>`).join('') || '<div class="muted">Everyone has come back. Nice.</div>'}</div></div>
@@ -425,14 +427,12 @@ function groupDetail(rep, kind, name) {
 const COLDEF = [
   ['name', 'Client', c => c.name],
   ['group', 'Membership', c => c.groups.join(', ')],
-  ['opt', 'Pricing option', c => c.options.join(', ')],
-  ['last', 'Last visit', c => c.lastVisit || ''],
   ['days', 'Days', c => c.days ?? 9999],
   ['visits', 'Visits 12m', c => c.visits],
   ['cls', 'Class type', c => c.cat],
   ['status', 'Status', c => c.status],
   ['phone', 'Phone', c => c.phone],
-  ['fu', 'Done', c => fu(c).done ? 1 : 0],
+  ['fu', 'Contacted', c => contacted(c) ? 1 : 0],
 ];
 function sortList(list) {
   const col = COLDEF.find(c => c[0] === S.sort.key) || COLDEF[4], d = S.sort.dir;
@@ -443,15 +443,13 @@ function table(list, o = {}) {
   return `<div class="tbl-wrap"><table><thead><tr>${cols.map(c => `<th class="${S.sort.key === c[0] ? 'sorted' : ''}" onclick="sortBy('${c[0]}')">${c[1]}<span class="ar">${S.sort.key === c[0] ? (S.sort.dir > 0 ? '↑' : '↓') : '↕'}</span></th>`).join('')}</tr></thead>
   <tbody>${sortList(list).map(c => `<tr onclick="openClient('${esc(c.key)}')">
     <td style="min-width:170px"><div class="nm">${esc(c.name)}<small>${esc(c.id ? '#' + c.id : '')} ${repeatTag(c)}</small></div></td>
-    <td class="trunc" title="${esc(c.groups.join(', '))}">${esc(c.groups.join(', ') || '—')}</td>
-    <td class="trunc" title="${esc(c.options.join(', '))}">${esc(c.options.join(', ') || '—')}</td>
-    <td>${c.lastVisit ? fmtNum(c.lastVisit) : '<span class="muted">—</span>'}</td>
+    <td class="trunc" title="${esc(c.groups.join(', ') + ' · ' + c.options.join(', '))}"><div class="nm" style="font-weight:500">${esc(c.groups.join(', ') || '—')}<small>${esc(c.options.join(', '))}</small></div></td>
     <td class="num">${c.status === 'away' ? c.days : '<span class="muted">—</span>'}</td>
     <td class="num">${c.visits || '0'}</td>
     <td class="trunc">${esc(c.cat || '—')}</td>
     <td>${statusPill(c)}</td>
     <td style="white-space:nowrap">${c.phone ? `<a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation()">${esc(c.phone)}</a>` : '<span class="muted">—</span>'}</td>
-    <td onclick="event.stopPropagation()"><label class="check"><input type="checkbox" ${fu(c).done ? 'checked' : ''} onchange="markDone('${esc(c.key)}',this.checked)" title="Followed up"></label></td>
+    <td onclick="event.stopPropagation()"><div class="chs nowrap">${chChips(c, true)}</div></td>
   </tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted" style="text-align:center;padding:30px">No clients match.</td></tr>`}</tbody></table></div>`;
 }
 function sortBy(k) { S.sort = { key: k, dir: S.sort.key === k ? -S.sort.dir : (k === 'days' || k === 'visits' ? -1 : 1) }; render(); }
@@ -465,7 +463,7 @@ function filtered(rep) {
     (!f.group || KINDS.m.keys(c).includes(f.group)) &&
     (!f.cls || KINDS.c.keys(c).includes(f.cls)) &&
     (!f.status || c.status === f.status) &&
-    (!f.fu || (f.fu === 'done') === !!fu(c).done));
+    (!f.fu || (f.fu === 'done') === contacted(c)));
 }
 function clientsView(rep) {
   const f = S.filters, list = filtered(rep);
@@ -477,7 +475,7 @@ function clientsView(rep) {
       <select class="select" onchange="S.filters.group=this.value;refreshTable()">${opt('', 'All memberships', f.group)}${groupsOf(rep, 'm').map(g => opt(g.name, g.name, f.group)).join('')}</select>
       <select class="select" onchange="S.filters.cls=this.value;refreshTable()">${opt('', 'All class types', f.cls)}${groupsOf(rep, 'c').map(g => opt(g.name, g.name, f.cls)).join('')}</select>
       <select class="select" onchange="S.filters.status=this.value;refreshTable()">${opt('', 'Any status', f.status)}${Object.entries(STATUS).map(([k, s]) => opt(k, s.label, f.status)).join('')}</select>
-      <select class="select" onchange="S.filters.fu=this.value;refreshTable()">${opt('', 'Any follow-up', f.fu)}${opt('todo', 'Not followed up', f.fu)}${opt('done', 'Followed up', f.fu)}</select>
+      <select class="select" onchange="S.filters.fu=this.value;refreshTable()">${opt('', 'Any follow-up', f.fu)}${opt('todo', 'Not contacted yet', f.fu)}${opt('done', 'Contacted', f.fu)}</select>
       <button class="btn" onclick="exportFiltered()">${ICON.down} Excel</button>
     </div>
     <div id="tbl">${table(list)}</div>
@@ -508,11 +506,8 @@ function openClient(k) {
         ${tel ? `<button class="btn sm" onclick="copyText('${esc(c.phone)}')">${ICON.copy} Copy phone</button>` : ''}
       </div></div>
     <div class="d-body">
-      <div class="d-sec" style="margin-top:0"><h4>Follow-up · ${esc(weekLabel(current().week))}</h4>
-        <label class="check"><input type="checkbox" ${f.done ? 'checked' : ''} onchange="markDone('${esc(c.key)}',this.checked);render()"> Followed up this week</label>
-        <textarea class="note mt" placeholder="Notes, e.g. called, left a message, injured, on holiday until…" oninput="saveNote('${esc(c.key)}',this.value)">${esc(f.note || '')}</textarea>
-        <div class="small muted" style="margin-top:6px">Saved in this browser only${f.at ? ' · last change ' + new Date(f.at).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }) : ''}</div>
-      </div>
+      ${followPanel(c)}
+      ${templatePanel(c)}
       <div class="d-sec"><h4>Membership</h4><dl class="dl">
         ${dd('Membership group', esc(c.groups.join(', ')))}${dd('Pricing option', esc(c.options.join(', ')))}
         ${dd('Member from', fmt(c.from))}${dd('Member to', fmt(c.to))}${dd('Auto-renewing', c.auto ? 'Yes' : 'No')}</dl></div>
@@ -540,8 +535,8 @@ function copyText(t) { navigator.clipboard.writeText(t).then(() => toast('Copied
 /* ---------- export ---------- */
 function exportRows(list, label) {
   const rep = current();
-  const head = ['Member ID', 'Name', 'Membership Group(s)', 'Pricing Option(s)', 'Member From', 'Member To', 'Auto Renewing', 'Last Visit', 'Days Since Last Visit', 'Visits (12 months)', 'Last Class Type', 'Last Visit Type', 'Last Pricing Option Used', 'Pricing Option Expiry', 'Phone', 'Email', 'Status', 'Weeks Flagged In A Row', 'Followed Up', 'Follow-up Notes'];
-  const rows = sortList(list).map(c => [c.id, c.name, c.groups.join('; '), c.options.join('; '), fmtNum(c.from), fmtNum(c.to), c.auto ? 'Yes' : 'No', fmtNum(c.lastVisit), c.days ?? '', c.visits, c.cat, c.vtype, c.lastOpt, fmtNum(c.expiry), c.phone, c.email, STATUS[c.status].label, c.streak, fu(c).done ? 'Yes' : '', fu(c).note || '']);
+  const head = ['Member ID', 'Name', 'Membership Group(s)', 'Pricing Option(s)', 'Member From', 'Member To', 'Auto Renewing', 'Last Visit', 'Days Since Last Visit', 'Visits (12 months)', 'Last Class Type', 'Last Visit Type', 'Last Pricing Option Used', 'Pricing Option Expiry', 'Phone', 'Email', 'Status', 'Weeks Flagged In A Row', 'SMS Sent', 'Email Sent', 'Called', 'Outcome', 'Follow-up Notes'];
+  const rows = sortList(list).map(c => [c.id, c.name, c.groups.join('; '), c.options.join('; '), fmtNum(c.from), fmtNum(c.to), c.auto ? 'Yes' : 'No', fmtNum(c.lastVisit), c.days ?? '', c.visits, c.cat, c.vtype, c.lastOpt, fmtNum(c.expiry), c.phone, c.email, STATUS[c.status].label, c.streak, ...['sms', 'email', 'call'].map(ch => fu(c)[ch] ? new Date(fu(c)[ch]).toLocaleDateString('en-AU') : ''), fu(c).outcome || '', fu(c).note || '']);
   const ws = XLSX.utils.aoa_to_sheet([head, ...rows]);
   ws['!cols'] = head.map(h => ({ wch: Math.max(12, h.length + 2) }));
   const wb = XLSX.utils.book_new();
