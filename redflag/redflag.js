@@ -274,11 +274,12 @@ const ICON = {
 function route() { return location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); }
 function render() {
   const [r = 'overview', a] = route();
+  $('#tip').classList.remove('on');
   document.querySelectorAll('#tabs a').forEach(x => x.classList.toggle('on', x.dataset.r === r));
   renderWeekSel();
   const rep = current();
   const main = $('#main');
-  if (!rep && r !== 'history' && r !== 'templates') { main.innerHTML = emptyView(); return; }
+  if (!rep && r !== 'history') { main.innerHTML = emptyView(); return; }
   if (rep) enrich(rep);
   if (r === 'memberships' || r === 'classes') {
     const kind = r === 'memberships' ? 'm' : 'c';
@@ -286,7 +287,6 @@ function render() {
   } else if (r === 'clients') main.innerHTML = clientsView(rep);
   else if (r === 'history') main.innerHTML = historyView();
   else if (r === 'followups') main.innerHTML = followupsView(rep);
-  else if (r === 'templates') main.innerHTML = templatesView(rep);
   else main.innerHTML = overview(rep);
   window.scrollTo(0, 0);
   requestAnimationFrame(() => {
@@ -377,7 +377,7 @@ function overview(rep) {
     <div class="card"><div class="card-h"><div><h3>Call these first</h3><div class="small muted">Auto-renewing and longest away · ${done} of ${n} contacted · <a href="#/followups">Follow-ups</a></div></div></div>
       <div class="bars">${priority.map(c => `<a class="bar" style="grid-template-columns:1fr auto" href="javascript:void 0" onclick="openClient('${esc(c.key)}')">
         <span class="nm">${esc(c.name)}<small>${esc(c.groups.join(', ') || '—')}${c.auto ? ' · auto-renew' : ''}</small></span>
-        <span>${repeatTag(c)} ${c.days != null ? `<b>${c.days}</b> <span class="muted small">days</span>` : '<span class="muted small">none in 12m</span>'}</span></a>`).join('') || '<div class="muted">Everyone has come back. Nice.</div>'}</div></div>
+        <span class="row2" style="flex-wrap:nowrap">${copySmsBtn(c)} ${repeatTag(c)} ${c.days != null ? `<b>${c.days}</b> <span class="muted small">days</span>` : '<span class="muted small">none in 12m</span>'}</span></a>`).join('') || '<div class="muted">Everyone has come back. Nice.</div>'}</div></div>
   </div>`;
 }
 
@@ -442,7 +442,7 @@ function table(list, o = {}) {
   const cols = COLDEF;
   return `<div class="tbl-wrap"><table><thead><tr>${cols.map(c => `<th class="${S.sort.key === c[0] ? 'sorted' : ''}" onclick="sortBy('${c[0]}')">${c[1]}<span class="ar">${S.sort.key === c[0] ? (S.sort.dir > 0 ? '↑' : '↓') : '↕'}</span></th>`).join('')}</tr></thead>
   <tbody>${sortList(list).map(c => `<tr onclick="openClient('${esc(c.key)}')">
-    <td style="min-width:170px"><div class="nm">${esc(c.name)}<small>${esc(c.id ? '#' + c.id : '')} ${repeatTag(c)}</small></div></td>
+    <td style="min-width:215px"><div class="name-cell"><div class="nm">${esc(c.name)}<small>${esc(c.id ? '#' + c.id : '')} ${repeatTag(c)}</small></div>${copySmsBtn(c)}</div></td>
     <td class="trunc" title="${esc(c.groups.join(', ') + ' · ' + c.options.join(', '))}"><div class="nm" style="font-weight:500">${esc(c.groups.join(', ') || '—')}<small>${esc(c.options.join(', '))}</small></div></td>
     <td class="num">${c.status === 'away' ? c.days : '<span class="muted">—</span>'}</td>
     <td class="num">${c.visits || '0'}</td>

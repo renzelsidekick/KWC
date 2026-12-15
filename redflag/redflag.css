@@ -256,16 +256,16 @@ textarea.msg{font-size:13.5px;line-height:1.5}
 .fu-row{display:grid;grid-template-columns:minmax(160px,1.3fr) minmax(150px,1fr) minmax(140px,1fr) auto auto;gap:14px;align-items:center;padding:14px 8px;border-top:1px solid var(--mist-2);cursor:pointer;border-radius:10px}
 .fu-row:first-child{border-top:0}
 .fu-row:hover{background:var(--mist-2)}
-.tpl{border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:14px}
-.tpl .select{padding:8px 12px}
-.preview{margin-top:10px;background:var(--mist-2);border-radius:10px;padding:10px 12px;font-size:13px;white-space:pre-wrap}
-.preview .lbl{display:block;margin-bottom:4px}
-.ph{display:flex;flex-direction:column;gap:10px;font-size:13px}
-.ph div{display:grid;grid-template-columns:110px 1fr;gap:10px}
-.ph code{background:var(--mist);border-radius:6px;padding:2px 7px;font-size:12px;height:fit-content;width:fit-content}
 @media (max-width:860px){.fu-row{grid-template-columns:1fr 1fr}}
 .tabs a{white-space:nowrap}
 .logo-t b,.logo-t small{white-space:nowrap}
 .top-in{gap:20px}
 @media (max-width:1440px){.logo-t small{display:none}.tabs{gap:2px}.tabs a{padding:7px 10px;font-size:13px}.week-sel{max-width:210px}}
 @media (min-width:861px) and (max-width:1180px){.logo-t{display:none}}
+.name-cell{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.copy-sms{display:inline-flex;align-items:center;gap:5px;flex:none;border:1px solid var(--navy);background:var(--navy);color:#fff;border-radius:999px;padding:5px 11px;font-size:12px;font-weight:600;transition:.15s}
+.copy-sms svg{width:13px;height:13px}
+.copy-sms:hover{background:var(--navy-2)}
+.copy-sms.sent{background:var(--ok-s);border-color:var(--ok-s);color:var(--ok)}
+.tip{white-space:pre-wrap;max-width:340px}
+th,td{padding-left:11px;padding-right:11px}

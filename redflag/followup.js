@@ -8,7 +8,7 @@
    ===================================================== */
 'use strict';
 
-const TKEY = 'kwc_rf_templates_v1';
+const SENDER = 'Renzel';
 const CH = {
   sms: { label: 'SMS sent', verb: 'SMS', icon: 'sms' },
   email: { label: 'Email sent', verb: 'Email', icon: 'mail' },
@@ -21,23 +21,19 @@ const FOR = { away: 'Still no visit', none: 'No visit in 12 months', repeat: 'Fl
 /* ---------- default templates ---------- */
 const DEFAULT_TPL = [
   { id: 'sms-away', ch: 'sms', for: 'away', name: 'Missed you', body:
-    "Hi {first}! It's {sender} from Kilmore Wellness Centre 😊 We haven't seen you since {lastvisit} and just wanted to check in. Is everything okay? If you'd like a hand booking your next {class} class, just reply here and I'll sort it for you." },
+    "Hi {first}! It's {sender} from Kilmore Wellness Centre 😊 We noticed your last visit was {lastvisit} ({class}), so it's been {timeaway} since we've seen you. Your {pricing} is still active, so is everything okay? Would you like me to book your next class? Just reply here." },
   { id: 'sms-repeat', ch: 'sms', for: 'repeat', name: 'Second check-in', body:
-    "Hi {first}, {sender} from KWC again 👋 It's been {timeaway} since your last visit, so I wanted to check in. Is there anything that would make it easier to get to class, like a different time or class type? Happy to help you book in." },
+    "Hi {first}, {sender} from Kilmore Wellness Centre again 👋 Your last visit was {lastvisit} ({class}), so it's been {timeaway}. Your {pricing} is still active. Is there anything that would make it easier to get to class, like a different time or class type? Reply here and I'll help you book in." },
   { id: 'sms-none', ch: 'sms', for: 'none', name: "We'd love to see you back", body:
-    "Hi {first}, it's {sender} from Kilmore Wellness Centre. Your {pricing} is still active and we'd love to see you back in the studio! Reply here and I'll help you find a class time that suits your week." },
+    "Hi {first}, it's {sender} from Kilmore Wellness Centre. We haven't seen you in the studio in the last 12 months, but your {pricing} is still active and we'd love to have you back! Reply here and I'll help you find a class time that suits your week." },
   { id: 'sms-back', ch: 'sms', for: 'back', name: 'Welcome back', body:
-    "Hi {first}, it was so lovely to see you back at KWC this week! 🙌 Let me know if you need a hand booking your next class. {sender}" },
+    "Hi {first}, it was so lovely to see you back at KWC on {lastvisit}! 🙌 Let me know if you'd like a hand booking your next {class} class. {sender}" },
   { id: 'email-away', ch: 'email', for: 'away', name: 'Checking in', subject: "We've missed you at KWC, {first}", body:
-    "Hi {first},\n\nI hope you're well! I noticed we haven't seen you in the studio since {lastvisit}, so I wanted to check in.\n\nYour {pricing} is active, and we'd love to see you back for your next {class} class. If your routine has changed, just reply and let me know what times suit you and I'll help you book in.\n\nIf anything is getting in the way, like an injury, a busy patch or a change in plans, let us know. We're always happy to help.\n\nSee you soon,\n{sender}\nKilmore Wellness Centre" },
+    "Hi {first},\n\nI hope you're well! I noticed your last visit was {lastvisit} ({class}), so it's been {timeaway} since we've seen you in the studio.\n\nYour {pricing} is still active and we'd love to see you back. If your routine has changed, just reply and let me know what times suit you and I'll help you book in.\n\nIf anything is getting in the way, like an injury, a busy patch or a change in plans, let us know. We're always happy to help.\n\nSee you soon,\n{sender}\nKilmore Wellness Centre" },
   { id: 'email-none', ch: 'email', for: 'none', name: "We'd love to have you back", subject: '{first}, your KWC membership is waiting for you', body:
-    "Hi {first},\n\nIt's {sender} from Kilmore Wellness Centre. Your {pricing} is still active, but we haven't seen you for a while and we'd love to welcome you back.\n\nIf you're not sure where to start, reply to this email and I'll help you pick a class and time that fit your week.\n\nWarm regards,\n{sender}\nKilmore Wellness Centre" },
+    "Hi {first},\n\nIt's {sender} from Kilmore Wellness Centre. We haven't seen you in the studio in the last 12 months, but your {pricing} is still active and we'd love to welcome you back.\n\nIf you're not sure where to start, reply to this email and I'll help you pick a class and time that fit your week.\n\nWarm regards,\n{sender}\nKilmore Wellness Centre" },
 ];
-function tplStore() {
-  const t = readJSON(TKEY, null);
-  return t && Array.isArray(t.list) ? t : { sender: 'Renzel', list: JSON.parse(JSON.stringify(DEFAULT_TPL)) };
-}
-function saveTplStore(t) { writeJSON(TKEY, t); }
+const tplStore = () => ({ sender: SENDER, list: DEFAULT_TPL });
 const situation = c => c.status === 'back' ? 'back' : c.status === 'none' ? 'none' : c.streak > 1 ? 'repeat' : 'away';
 function tplsFor(c, ch) {
   const sit = situation(c), rank = t => t.for === sit ? 0 : (t.for === 'away' && sit === 'repeat') || (t.for === 'repeat' && sit === 'away') ? 1 : t.for === 'any' ? 2 : 3;
@@ -65,7 +61,7 @@ function timeAway(c) {
 function fill(text, c) {
   const v = Object.fromEntries(PH.map(([k, , f]) => [k, f(c)]));
   return String(text || '').replace(/\{(\w+)\}/g, (m, k) => k in v ? v[k] : m)
-    .replace(/[ \t]{2,}/g, ' ').replace(/ ([,.!?])/g, '$1');
+    .replace(/\s*\(\s*\)/g, '').replace(/[ \t]{2,}/g, ' ').replace(/ ([,.!?])/g, '$1');
 }
 
 /* ---------- follow-up state ---------- */
@@ -120,10 +116,10 @@ function templatePanel(c) {
   const missing = ch === 'sms' ? !c.phone : !c.email;
   const body = t ? fill(t.body, c) : '';
   const seg = Math.max(1, Math.ceil([...body].length / 160));
-  return `<div class="d-sec"><h4>Message templates</h4>
+  return `<div class="d-sec"><h4>Message for ${esc(fill('{first}', c))}</h4>
     <div class="row2"><div class="seg">${['sms', 'email'].map(x => `<button class="${x === ch ? 'on' : ''}" onclick="S.tplCh='${x}';rerender('${esc(c.key)}')">${x === 'sms' ? 'SMS' : 'Email'}</button>`).join('')}</div>
       ${list.length ? `<select class="select" style="flex:1" onchange="S.tplPick['${esc(c.key)}${ch}']=this.value;rerender('${esc(c.key)}')">${list.map(x => `<option value="${esc(x.id)}" ${t && x.id === t.id ? 'selected' : ''}>${esc(x.name)} · ${esc(FOR[x.for] || '')}</option>`).join('')}</select>` : ''}</div>
-    ${!t ? `<p class="muted small">No ${ch === 'sms' ? 'SMS' : 'email'} templates yet. <a href="#/templates">Add one</a>.</p>` : `
+    ${!t ? `<p class="muted small">No message for this client.</p>` : `
       ${missing ? `<div class="warn-box">No ${ch === 'sms' ? 'phone number' : 'email'} for ${esc(c.name)} in the Excel.</div>` : ''}
       ${ch === 'email' ? `<div class="row2 mt"><input class="input" id="tplSubj" style="flex:1" value="${esc(fill(t.subject, c))}"><button class="btn sm" onclick="copyFromBox('tplSubj')">${ICON.copy} Subject</button></div>` : ''}
       <textarea class="note mt msg" id="tplBody" rows="${ch === 'email' ? 12 : 6}">${esc(body)}</textarea>
@@ -132,7 +128,6 @@ function templatePanel(c) {
         <span class="row2"><button class="btn sm" onclick="copyFromBox('tplBody')">${ICON.copy} Copy</button>
         <button class="btn sm navy" onclick="copyFromBox('tplBody','${esc(c.key)}','${ch}')">${ICON.copy} Copy & mark ${ch === 'sms' ? 'SMS' : 'email'} sent</button></span>
       </div>`}
-    <div class="small muted" style="margin-top:8px"><a href="#/templates">Edit templates</a></div>
   </div>`;
 }
 
@@ -158,59 +153,28 @@ function followupsView(rep) {
   </div>
   <div class="card mt">
     <div class="toolbar"><div class="seg">${tabs.map(([k, l]) => `<button class="${k === S.fuTab ? 'on' : ''}" onclick="S.fuTab='${k}';render()">${l} <b>${lists[k].length}</b></button>`).join('')}</div>
-      <div style="flex:1"></div><a class="btn sm" href="#/templates">Edit templates</a></div>
+</div>
     <div class="fu-list">${list.map(c => fuRow(c)).join('') || `<div class="muted" style="padding:30px;text-align:center">${S.fuTab === 'todo' ? 'Everyone on the list has been contacted. 🎉' : 'Nobody here yet.'}</div>`}</div>
   </div>`;
 }
 function fuRow(c) {
-  const t = tplsFor(c, 'sms')[0], te = tplsFor(c, 'email')[0], f = fu(c);
+  const te = tplsFor(c, 'email')[0], f = fu(c);
   return `<div class="fu-row" onclick="openClient('${esc(c.key)}')">
-    <div class="nm">${esc(c.name)}<small>${esc(c.groups.join(', ') || '—')} · ${esc(c.options[0] || '')}</small></div>
+    <div class="name-cell"><div class="nm">${esc(c.name)}<small>${esc(c.groups.join(', ') || '—')} · ${esc(c.options[0] || '')}</small></div>${copySmsBtn(c)}</div>
     <div>${statusPill(c)} ${repeatTag(c)}</div>
     <div class="small">${c.phone ? esc(c.phone) : '<span class="muted">No phone</span>'}<br><span class="muted trunc" style="display:inline-block;max-width:200px">${esc(c.email || 'No email')}</span></div>
     <div class="chs" onclick="event.stopPropagation()">${chChips(c, true)}${f.outcome ? `<span class="chip">${esc(f.outcome)}</span>` : ''}</div>
     <div class="row2" onclick="event.stopPropagation()">
-      ${t && c.phone ? `<button class="btn sm" data-tip="Copy “${esc(t.name)}” for ${esc(c.name)} and mark SMS sent" onclick="copyMsg(fill(tplsFor(findClient('${esc(c.key)}'),'sms')[0].body,findClient('${esc(c.key)}')),'${esc(c.key)}','sms')">${ICON.copy} SMS</button>` : ''}
       ${te && c.email ? `<button class="btn sm" data-tip="Open the “${esc(te.name)}” email for ${esc(c.name)}" onclick="S.tplCh='email';openClient('${esc(c.key)}')">${ICON.mail} Email</button>` : ''}
     </div>
   </div>`;
 }
 
-/* ---------- Templates page ---------- */
-function templatesView(rep) {
-  const st = tplStore(), sample = rep && rep.clients.find(c => c.status === 'away') || rep && rep.clients[0];
-  return (rep ? hero(rep, 'Message templates', 'Write each message once. The words in {curly brackets} are filled in from each client’s details in the Excel when you open them.') : '<div style="height:24px"></div>') +
-  `<div class="${rep ? 'lift ' : ''}grid g-side">
-    <div class="card"><div class="card-h"><h3>Your templates</h3><span class="row2"><button class="btn sm" onclick="addTpl('sms')">+ SMS</button><button class="btn sm" onclick="addTpl('email')">+ Email</button></span></div>
-      ${st.list.map((t, i) => `<div class="tpl">
-        <div class="row2"><span class="chip">${t.ch === 'sms' ? 'SMS' : 'Email'}</span>
-          <input class="input" style="flex:1" value="${esc(t.name)}" oninput="editTpl(${i},'name',this.value)" aria-label="Template name">
-          <select class="select" onchange="editTpl(${i},'for',this.value,true)" aria-label="Use for">${Object.entries(FOR).map(([k, l]) => `<option value="${k}" ${k === t.for ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
-          <button class="btn sm ghost" onclick="delTpl(${i})">Delete</button></div>
-        ${t.ch === 'email' ? `<input class="input mt" style="width:100%" value="${esc(t.subject || '')}" placeholder="Subject" oninput="editTpl(${i},'subject',this.value)">` : ''}
-        <textarea class="note mt msg" rows="${t.ch === 'email' ? 9 : 4}" oninput="editTpl(${i},'body',this.value)">${esc(t.body)}</textarea>
-        ${sample ? `<div class="preview"><span class="lbl">Preview for ${esc(sample.name)}</span><div id="pv${i}">${esc(fill(t.body, sample))}</div></div>` : ''}
-      </div>`).join('')}
-      <div class="row2 mt"><button class="btn sm ghost" onclick="resetTpl()">Reset to the starter templates</button></div>
-    </div>
-    <div>
-      <div class="card"><h3>Signed by</h3><p class="small muted">Used for {sender}.</p><input class="input" style="width:100%" value="${esc(st.sender || '')}" oninput="const s=tplStore();s.sender=this.value;saveTplStore(s)"></div>
-      <div class="card mt"><h3>Fill-in words</h3><p class="small muted">Type these into a template. They are replaced with each client’s details from the Excel.</p>
-        <div class="ph">${PH.map(([k, l, f]) => `<div><code>{${k}}</code><span>${esc(l)}${sample ? `<br><b>${esc(f(sample)) || '<i class="muted">blank</i>'}</b>` : ''}</span></div>`).join('')}</div></div>
-    </div>
-  </div>`;
+/* ---------- one-click copy beside each client's name ---------- */
+function smsFor(c) { const t = tplsFor(c, 'sms')[0]; return t ? fill(t.body, c) : ''; }
+function copySms(k) { const c = findClient(k); if (c) copyMsg(smsFor(c), k, 'sms'); }
+function copySmsBtn(c) {
+  const msg = smsFor(c), sent = fu(c).sms;
+  if (!msg) return '';
+  return `<button class="copy-sms ${sent ? 'sent' : ''}" onclick="event.stopPropagation();copySms('${esc(c.key)}')" data-tip="${esc('<b>' + (sent ? 'SMS sent ' + shortDate(sent) + '. Click to copy again.' : 'Copy this SMS for ' + esc(c.name)) + '</b><br>' + esc(msg))}">${ICON.copy}<span>${sent ? 'SMS sent' : 'Copy SMS'}</span></button>`;
 }
-let tplT;
-function editTpl(i, key, v, now) {
-  const st = tplStore(); st.list[i][key] = v; saveTplStore(st);
-  const rep = current(), sample = rep && (rep.clients.find(c => c.status === 'away') || rep.clients[0]);
-  if (key === 'body' && sample) { const el = document.getElementById('pv' + i); if (el) el.textContent = fill(v, sample); }
-  if (now) { clearTimeout(tplT); tplT = setTimeout(() => toast('Template saved'), 200); }
-}
-function addTpl(ch) {
-  const st = tplStore();
-  st.list.unshift({ id: ch + '-' + Date.now().toString(36), ch, for: 'any', name: 'New ' + (ch === 'sms' ? 'SMS' : 'email'), subject: ch === 'email' ? 'Hi {first}' : undefined, body: ch === 'sms' ? "Hi {first}, it's {sender} from Kilmore Wellness Centre. " : 'Hi {first},\n\n\n\n{sender}\nKilmore Wellness Centre' });
-  saveTplStore(st); render();
-}
-function delTpl(i) { const st = tplStore(); if (!confirm('Delete the template “' + st.list[i].name + '”?')) return; st.list.splice(i, 1); saveTplStore(st); render(); }
-function resetTpl() { if (!confirm('Replace all templates with the starter set? Your edits will be lost.')) return; const st = tplStore(); st.list = JSON.parse(JSON.stringify(DEFAULT_TPL)); saveTplStore(st); render(); }
