@@ -144,18 +144,21 @@ function feeInfo(x) {
     else { what = onList ? (/no.?show/i.test(x.type) ? 'No-show' : 'Late cancel') : 'Early cancel'; notice = mins2txt(mins) + ' notice (early cancel)'; }
   } else { what = /late/i.test(x.type) ? 'Late cancel' : 'No-show'; notice = what === 'No-show' ? 'Didn\'t come, no cancellation' : 'No cancellation time recorded'; }
   const fromAtt = hasSrc(x, 'attendance') && /no.?show|late/i.test(x.type || '');
-  const final = breach || onList || fromAtt || (manual && x.status !== 'No fee');
+  const qual = breach || onList || fromAtt || (manual && x.status !== 'No fee');
+  const mem = feeMembership(x), memOk = memChargeable(mem);
+  const final = qual && memOk !== 'no';
   const flags = [];
   if (onList && !isNaN(mins) && !breach) flags.push('On Mindbody\'s list, but cancelled with ' + H + '+ hours notice. Check before charging');
   if (onList && String(x.amount).trim() !== '' && !num(x.amount)) flags.push('Mindbody shows a $0 fee');
   if (breach && fromCx && !onList) flags.push('Not on Mindbody\'s fee list. Check their membership before charging');
   if (breach && /^early/i.test(x.method || '')) flags.push('Marked "early" in Mindbody. Staff may have waived it');
   if (x.cancelledBy && nm(x.cancelledBy) !== nm(x.client)) flags.push('Cancelled by ' + x.cancelledBy);
+  if (qual && memOk === 'unknown') flags.push('Membership not known. Check it\'s one we charge before charging');
   if (isStaff(x.client)) flags.push('Looks like a staff member (teaches classes). Staff are never charged');
   const att = DB.attendance.find(a => nm(a.client) === nm(x.client) && a.date === x.classDate && (!a.classTime || a.classTime === x.classTime));
   if (att && att.status === 'Signed in') flags.push('Signed in on the attendance check');
   const amount = String(x.amount ?? '').trim() !== '' ? x.amount : feeStd();
-  return { mins, breach, onList, fromCx, final, what, notice, flags, amount, std: String(x.amount ?? '').trim() === '' };
+  return { mins, breach, onList, fromCx, qual, final, mem, memOk, what, notice, flags, amount, std: String(x.amount ?? '').trim() === '' };
 }
 
 /* ---------- page ---------- */
@@ -167,7 +170,7 @@ function renderFees() {
   const final = rows.filter(r => r.i.final);
   const toCharge = final.filter(r => r.status !== 'Charged' && r.status !== 'Waived');
   const charged = final.filter(r => r.status === 'Charged'), waived = final.filter(r => r.status === 'Waived');
-  const early = rows.filter(r => !r.i.final);
+  const early = rows.filter(r => !r.i.qual), otherMem = rows.filter(r => r.i.qual && r.i.memOk === 'no');
   const nCx = rows.filter(r => hasSrc(r, 'cancellations')).length, nList = rows.filter(r => hasSrc(r, 'list')).length;
   const total = toCharge.reduce((s, r) => s + num(r.i.amount), 0);
   const shown = F.view === 'charge' ? toCharge : F.view === 'charged' ? charged : F.view === 'waived' ? waived : final;
@@ -224,6 +227,9 @@ function renderFees() {
       <div class="chips" style="margin:14px 0 6px">${[['charge', 'To charge · ' + toCharge.length], ['charged', 'Charged · ' + charged.length], ['waived', 'Not charging · ' + waived.length], ['all', 'All · ' + final.length]].map(([k, l]) => `<button class="chip ${F.view === k ? 'active' : ''}" onclick="UI.fee.view='${k}';renderFees()">${l}</button>`).join('')}</div>
       ${shown.length ? `<div class="tablewrap"><table class="resp" style="min-width:1320px"><thead><tr><th>Class</th><th>Client</th><th>Cancelled</th><th>What happened</th><th>On list</th><th>Membership</th><th>Fee</th><th style="min-width:150px">Notes</th><th style="text-align:center">Invoice</th><th style="text-align:center">Charged</th><th></th></tr></thead><tbody>${shown.map(feeRow).join('')}</tbody></table></div>`
         : `<div class="empty">${rows.length ? 'Nothing here.' : 'No imports for this week yet. Start with the Cancellations report, then the fee list screenshot.'}</div>`}
+      ${otherMem.length ? `<details class="raw" style="margin-top:14px"><summary>Not charged: other memberships · ${otherMem.length}</summary>
+        <div class="small muted" style="margin:6px 0">Only ${esc(memRules().join(', '))} are charged. Change this in <a href="#" onclick="openFeeSettings();return false">Settings</a>.</div>
+        <div class="tablewrap"><table class="resp" style="min-width:760px;margin-top:8px"><thead><tr><th>Class</th><th>Client</th><th>What happened</th><th>Membership</th></tr></thead><tbody>${otherMem.map(r => `<tr><td style="white-space:nowrap">${esc(longDT(r.classDate, r.classTime))}</td><td><b style="font-weight:600">${esc(r.client)}</b></td><td class="small">${esc(r.i.what)} · ${esc(r.i.notice)}</td><td class="small">${esc(r.i.mem)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
       ${early.length ? `<details class="raw" style="margin-top:14px"><summary>Early cancels, no fee · ${early.length} (cancelled ${H}+ hours before)</summary>
         <div class="tablewrap"><table class="resp" style="min-width:760px;margin-top:8px"><tbody>${early.map(r => `<tr><td style="white-space:nowrap">${esc(longDT(r.classDate, r.classTime))}</td><td><b style="font-weight:600">${esc(r.client)}</b></td><td class="small">${esc(r.className || '')}</td><td class="small">Cancelled ${esc(longDT(...String(r.cancelledAt).split(' ')))}</td><td class="small muted">${esc(r.i.notice)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`}
     </div>
@@ -256,7 +262,7 @@ function feeRow(r) {
     <td style="min-width:150px"><span class="pill ${pill}">${esc(i.what)}</span><div class="small muted" style="margin-top:4px">${esc(i.notice)}</div>
       ${i.flags.map(f => `<div class="small" style="margin-top:4px;color:var(--warn)">⚠ ${esc(f)}</div>`).join('')}</td>
     <td class="small" style="white-space:nowrap">${i.fromCx ? '<div>✓ Cancellations</div>' : ''}${i.onList ? '<div>✓ Fee list</div>' : ''}${hasSrc(r, 'attendance') ? '<div>✓ Attendance</div>' : ''}${!i.fromCx && !i.onList && !hasSrc(r, 'attendance') ? '<span class="muted">Added by hand</span>' : ''}</td>
-    <td class="small">${esc(r.membership || '—')}${r.pricing ? `<div class="muted">${esc(r.pricing)}</div>` : ''}</td>
+    <td class="small">${esc(r.membership || r.i.mem || '—')}${r.i.memOk === 'yes' ? ' <span style="color:var(--ok)">✓</span>' : ''}${r.pricing ? `<div class="muted">${esc(r.pricing)}</div>` : ''}</td>
     <td style="white-space:nowrap"><b>${esc(money(i.amount) || '—')}</b>${i.std ? '<div class="small muted">standard</div>' : ''}</td>
     <td><textarea class="input" rows="2" style="min-width:140px;font-size:12.5px;resize:vertical" placeholder="Add a note…" onchange="feeNote('${id}',this)">${esc(r.notes || '')}</textarea></td>
     <td style="text-align:center"><input type="checkbox" class="chk" title="Invoice sent" ${bool(r.invoiced) ? 'checked' : ''} onchange="setFee('${id}',{invoiced:this.checked})"></td>
@@ -352,8 +358,11 @@ function openFeeSettings() {
   openModal(`${modalHead('Fee settings')}
     <div class="f2"><div class="field"><label>Notice needed (hours)</label><input class="input" type="number" min="0" step="0.5" id="fsH" value="${esc(feeHours())}"></div>
       <div class="field"><label>Standard fee (when Mindbody's fee isn't known)</label><input class="input" id="fsF" value="${esc(feeStd())}"></div></div>
+    <div class="field" style="margin-top:12px"><label>Charge fees only for these memberships (one per line)</label>
+      <textarea class="input" id="fsM" rows="8">${esc(memRules().join('\n'))}</textarea>
+      <div class="small muted" style="margin-top:4px">A client's membership or pricing option must contain every word and number on one line. For example "3 connect 169" matches "3 Connect Classes per Week - $169 Monthly". Leave empty to charge every membership.</div></div>
     <div class="row between" style="margin-top:18px"><button class="btn" onclick="closeModal();openFeeMsgs()">${I.chat} Client messages</button>
-      <div class="row"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="cfg.feeHours=+$('fsH').value||2;cfg.feeDefault=$('fsF').value.replace(/[^0-9.]/g,'');store(CFG_KEY,cfg);closeModal();renderFees();toast('Saved')">Save</button></div></div>`);
+      <div class="row"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="cfg.feeHours=+$('fsH').value||2;cfg.feeMems=$('fsM').value.split('\n').map(x=>x.trim()).filter(Boolean);if(!cfg.feeMems.length)cfg.feeMems=['*'];cfg.feeDefault=$('fsF').value.replace(/[^0-9.]/g,'');store(CFG_KEY,cfg);closeModal();renderFees();toast('Saved')">Save</button></div></div>`);
 }
 
 /* ---------- 1. Cancellations report (Excel) ---------- */
@@ -528,4 +537,43 @@ function feeAttBanner(F) {
     ${ns.length ? `<div style="margin-top:4px"><b style="color:var(--bad)">No-shows not on this fee list yet (${ns.length}):</b> ${ns.map(v => esc(v.client)).join(', ')}. Add their dates on the Attendance page and they come over here automatically.</div>` : '<div style="margin-top:4px">Every no-show from the Attendance report is on this fee list. ✓</div>'}
     ${cx.length ? `<div class="small muted" style="margin-top:4px">Cancelled, not here yet (${cx.length}): ${cx.slice(0, 15).map(v => esc(v.client)).join(', ')}${cx.length > 15 ? '…' : ''}. Import the Cancellations report to check who cancelled late.</div>` : ''}
     </div><a class="btn sm" href="#/attendance">Open Attendance</a></div>`;
+}
+
+
+/* ---------- which memberships get charged ----------
+   Default list from Renzel (Dec 2026). Each line matches when every word and
+   number on it appears in the client's membership / pricing option. */
+const FEE_MEMS_DEFAULT = [
+  '3 classes per week $39',
+  '3 Connect classes per week $169 monthly',
+  '3 Connect classes per week $195 monthly',
+  'Gym & Pilates membership',
+  'Gym membership',
+  'Unlimited Connect classes per week $59',
+  'Unlimited membership',
+];
+const memRules = () => { const m = cfg.feeMems; if (Array.isArray(m) && m.length) return m[0] === '*' ? [] : m; return FEE_MEMS_DEFAULT; };
+const MEM_STOP = new Set(['per', 'a', 'the', 'and', 'of', 'membership', 'memberships', 'monthly', 'month', 'week', 'weekly', 'wk', 'pw', 'p', 'w', 'x']);
+const memTokens = s => String(s || '').toLowerCase().replace(/\$/g, ' ').replace(/(\d+)\.00\b/g, '$1').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(t => t && !MEM_STOP.has(t));
+function memMatch(text, rule) {
+  const have = memTokens(text), want = memTokens(rule);
+  if (!want.length) return false;
+  return want.every(w => have.some(h => /^\d+$/.test(w) ? h === w : (h === w || h.startsWith(w.replace(/(es|s)$/, '')))));
+}
+/* yes / no / unknown */
+function memChargeable(mem) {
+  const rules = memRules();
+  if (!rules.length) return 'yes';
+  if (!String(mem || '').trim()) return 'unknown';
+  return rules.some(r => memMatch(mem, r)) ? 'yes' : 'no';
+}
+/* the row's own membership, else one from the same client's other rows (fee list, attendance) */
+function feeMembership(x) {
+  const own = [x.membership, x.pricing].filter(v => String(v || '').trim()).join(' · ');
+  if (own) return own;
+  const k = nm(x.client);
+  const f = DB.fees.find(o => o !== x && nm(o.client) === k && (String(o.membership || '').trim() || String(o.pricing || '').trim()));
+  if (f) return [f.membership, f.pricing].filter(v => String(v || '').trim()).join(' · ');
+  const a = DB.attendance.find(o => nm(o.client) === k && String(o.membership || '').trim());
+  return a ? a.membership : '';
 }
