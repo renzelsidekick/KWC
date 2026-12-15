@@ -69,6 +69,7 @@ Work it each **Tuesday or Wednesday** for the week before. The page opens on las
 2. **Import fee list (Excel):** Mindbody → Settings → Clients → No Show / Late Cancel Fees. Put the names in your Excel sheet (with class date, time, fee type and fee if you have them) and click **Import fee list (Excel)**. It finds the columns by name (Name or Client, Date, Time, Pricing option, Membership, Cancellation, Fee, Fee type). Check the preview, then import. Everyone on it goes on the final list. (**Use a screenshot instead** is still there if you need it.)
    - **Linked with Attendance:** no-shows and late cancels you add dates for on the Attendance page come onto this fee list by themselves (marked ✓ Attendance). A banner at the top lists anyone the Attendance report says no-showed this week who isn't on the fee list yet.
 3. **Final list:** class date and time, cancellation date and time, notice given, which list(s) they're on, membership and fee. Warnings flag staff, $0 fees, early cancels on Mindbody's list and staff waivers.
+- **Notes:** each client on the final list has a notes box. Type and click away, and it saves (it goes into the Excel download too).
 4. **Invoices:** one per client for the week, with each class date/time, cancellation date/time, notice and fee, plus the early-cancel reminder. Copy it, then tick **Invoice sent** and **Charged**.
 
 > Connected to a Google Sheet? Paste the latest `Code.gs` into Apps Script and deploy a **New version** so the new fee columns are saved.
