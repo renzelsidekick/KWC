@@ -224,7 +224,8 @@ function renderFees() {
         </div>
       </div>
       ${F.tab === 'inv' ? invoicesHtml(toCharge) : `
-      <div class="chips" style="margin:14px 0 6px">${[['charge', 'To charge · ' + toCharge.length], ['charged', 'Charged · ' + charged.length], ['waived', 'Not charging · ' + waived.length], ['all', 'All · ' + final.length]].map(([k, l]) => `<button class="chip ${F.view === k ? 'active' : ''}" onclick="UI.fee.view='${k}';renderFees()">${l}</button>`).join('')}</div>
+      <div class="row between" style="margin:14px 0 6px;gap:8px"><div class="chips">${[['charge', 'To charge · ' + toCharge.length], ['charged', 'Charged · ' + charged.length], ['waived', 'Not charging · ' + waived.length], ['all', 'All · ' + final.length]].map(([k, l]) => `<button class="chip ${F.view === k ? 'active' : ''}" onclick="UI.fee.view='${k}';renderFees()">${l}</button>`).join('')}</div>
+        ${charged.length ? `<button class="btn sm" onclick="logChargedToTask()" title="Adds each charged client to the notes of today's Late cancel / no-show fees task">${I.tasks} Add ${charged.length} charged to today's SOD / EOD task</button>` : ''}</div>
       ${shown.length ? `<div class="tablewrap"><table class="resp" style="min-width:1320px"><thead><tr><th>Class</th><th>Client</th><th>Cancelled</th><th>What happened</th><th>On list</th><th>Membership</th><th>Fee</th><th style="min-width:150px">Notes</th><th style="text-align:center">Invoice</th><th style="text-align:center">Charged</th><th></th></tr></thead><tbody>${shown.map(feeRow).join('')}</tbody></table></div>`
         : `<div class="empty">${rows.length ? 'Nothing here.' : 'No imports for this week yet. Start with the Cancellations report, then the fee list screenshot.'}</div>`}
       ${otherMem.length ? `<details class="raw" style="margin-top:14px"><summary>Not charged: other memberships · ${otherMem.length}</summary>
@@ -290,6 +291,21 @@ async function setFee(id, patch) {
 function feeTaskLine(f) {
   const i = feeInfo(f);
   return `✓ Charged ${f.client} · ${i.what}${f.className ? ' · ' + f.className : ''} · ${longDT(f.classDate, f.classTime)} · ${money(i.amount) || '$0'}`;
+}
+/* add every Charged fee in the week shown to today's task in one go (no duplicates) */
+async function logChargedToTask() {
+  const F = fState(), list = DB.fees.filter(x => x.classDate >= F.from && x.classDate <= F.to && x.status === 'Charged' && feeInfo(x).final)
+    .sort((a, b) => String(a.classDate + a.classTime).localeCompare(b.classDate + b.classTime) || a.client.localeCompare(b.client));
+  if (!list.length) return toast('No charged fees in this week');
+  const t = today(), key = l => l.replace(/ · \$[\d.]+$/, '');
+  let task = DB.tasks.find(x => x.date === t && /late.?cancel|no.?show/i.test(x.task || ''));
+  const lines = String(task ? task.notes || '' : '').split('\n').filter(l => l.trim());
+  let added = 0;
+  list.forEach(f => { const l = feeTaskLine(f); if (!lines.some(x => key(x) === key(l))) { lines.push(l); added++; } });
+  if (!added) return toast('All ' + list.length + ' charged fees are already in today\'s task');
+  if (!task) task = { date: t, task: 'Late cancel / no-show fees', category: 'Fees & Billing', priority: 'Medium', dueDate: t, status: 'Pending', notes: '', completedAt: '', createdAt: new Date().toISOString() };
+  await Store.upsert('tasks', Object.assign({}, task, { notes: lines.join('\n') }));
+  toast(`Added ${added} charged fee${added === 1 ? '' : 's'} to today's Late cancel / no-show fees task`);
 }
 async function feeTaskLog(f, on) {
   const t = today(), line = feeTaskLine(f), key = l => l.replace(/ · \$[\d.]+$/, '');
