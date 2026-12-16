@@ -443,7 +443,7 @@ const COLDEF = [
   ['name', 'Client', c => c.name],
   ['group', 'Membership', c => c.groups.join(', ')],
   ['days', 'Days', c => c.days ?? 9999],
-  ['visits', 'Visits 12m', c => c.visits],
+  ['visits', 'Visits', c => c.visits],
   ['cls', 'Class type', c => c.cat],
   ['status', 'Status', c => c.status],
   ['phone', 'Phone', c => c.phone],
@@ -457,7 +457,7 @@ function table(list, o = {}) {
   const cols = COLDEF;
   return `<div class="tbl-wrap"><table><thead><tr>${cols.map(c => `<th class="${S.sort.key === c[0] ? 'sorted' : ''}" onclick="sortBy('${c[0]}')">${c[1]}<span class="ar">${S.sort.key === c[0] ? (S.sort.dir > 0 ? '↑' : '↓') : '↕'}</span></th>`).join('')}</tr></thead>
   <tbody>${sortList(list).map(c => `<tr onclick="openClient('${esc(c.key)}')">
-    <td style="min-width:215px"><div class="name-cell"><div class="nm">${esc(c.name)}<small>${esc(c.id ? '#' + c.id : '')} ${repeatTag(c)}</small></div>${copySmsBtn(c)}</div></td>
+    <td style="min-width:250px"><div class="name-cell"><div class="nm">${esc(c.name)}<small>${esc(c.id ? '#' + c.id : '')} ${repeatTag(c)}</small></div><span class="row2" style="flex-wrap:nowrap">${copySmsBtn(c)}${delBtn(c)}</span></div></td>
     <td class="trunc" title="${esc(c.groups.join(', ') + ' · ' + c.options.join(', '))}"><div class="nm" style="font-weight:500">${esc(c.groups.join(', ') || '—')}<small>${esc(c.options.join(', '))}</small></div></td>
     <td class="num">${c.status === 'away' ? c.days : '<span class="muted">—</span>'}</td>
     <td class="num">${c.visits || '0'}</td>
@@ -519,6 +519,7 @@ function openClient(k) {
         ${tel ? `<a class="btn sm" href="tel:${esc(tel)}">${ICON.phone} Call</a><a class="btn sm" href="sms:${esc(tel)}">${ICON.sms} Text</a>` : ''}
         ${c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">${ICON.mail} Email</a>` : ''}
         ${tel ? `<button class="btn sm" onclick="copyText('${esc(c.phone)}')">${ICON.copy} Copy phone</button>` : ''}
+        <button class="btn sm viewer-hide" onclick="removeClient('${esc(c.key)}')">${TRASH} Remove from list</button>
       </div></div>
     <div class="d-body">
       ${followPanel(c)}

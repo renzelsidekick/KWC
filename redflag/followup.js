@@ -160,7 +160,7 @@ function followupsView(rep) {
 function fuRow(c) {
   const te = tplsFor(c, 'email')[0], f = fu(c);
   return `<div class="fu-row" onclick="openClient('${esc(c.key)}')">
-    <div class="name-cell"><div class="nm">${esc(c.name)}<small>${esc(c.groups.join(', ') || '—')} · ${esc(c.options[0] || '')}</small></div>${copySmsBtn(c)}</div>
+    <div class="name-cell"><div class="nm">${esc(c.name)}<small>${esc(c.groups.join(', ') || '—')} · ${esc(c.options[0] || '')}</small></div><span class="row2" style="flex-wrap:nowrap">${copySmsBtn(c)}${delBtn(c)}</span></div>
     <div>${statusPill(c)} ${repeatTag(c)}</div>
     <div class="small">${c.phone ? esc(c.phone) : '<span class="muted">No phone</span>'}<br><span class="muted trunc" style="display:inline-block;max-width:200px">${esc(c.email || 'No email')}</span></div>
     <div class="chs" onclick="event.stopPropagation()">${chChips(c, true)}${f.outcome ? `<span class="chip">${esc(f.outcome)}</span>` : ''}</div>
@@ -177,4 +177,21 @@ function copySmsBtn(c) {
   const msg = smsFor(c), sent = fu(c).sms;
   if (!msg) return '';
   return `<button class="copy-sms ${sent ? 'sent' : ''}" onclick="event.stopPropagation();copySms('${esc(c.key)}')" data-tip="${esc('<b>' + (sent ? 'SMS sent ' + shortDate(sent) + '. Click to copy again.' : 'Copy this SMS for ' + esc(c.name)) + '</b><br>' + esc(msg))}">${ICON.copy}<span>${sent ? 'SMS sent' : 'Copy SMS'}</span></button>`;
+}
+
+/* ---------- remove a client who is off the list ---------- */
+const TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>';
+function delBtn(c) { return `<button class="del-btn viewer-hide" onclick="event.stopPropagation();removeClient('${esc(c.key)}')" data-tip="Remove ${esc(c.name)} from this week's list" aria-label="Remove ${esc(c.name)}">${TRASH}</button>`; }
+function removeClient(k) {
+  if (isViewer()) return;
+  const rep = current(), c = findClient(k); if (!c) return;
+  if (!confirm('Remove ' + c.name + ' from the ' + weekLabel(rep.week) + ' list?' + (conn() ? ' It is removed for everyone.' : ''))) return;
+  rep.clients = rep.clients.filter(x => x.key !== k);
+  if (S.follow[S.week]) { delete S.follow[S.week][k]; writeJSON(FKEY, S.follow); }
+  writeJSON(RKEY, S.reports);
+  syncRemoveClient(rep, k);
+  Object.values(S.reports).forEach(r => delete r._e);
+  closeClient();
+  toast(c.name + ' removed from this week\'s list');
+  render();
 }

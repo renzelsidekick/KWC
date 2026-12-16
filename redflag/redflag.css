@@ -289,3 +289,10 @@ body.viewer .viewer-hide{display:none!important}
 .login .mark{background:var(--navy);color:#fff}
 .connect.big .btn{justify-self:stretch;justify-content:center;padding:11px}
 body.locked .tabs,body.locked .top-act{display:none!important}
+.del-btn{display:inline-grid;place-items:center;flex:none;width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--muted);transition:.15s}
+.del-btn svg{width:14px;height:14px}
+.del-btn:hover{border-color:var(--bad);color:var(--bad);background:var(--bad-s)}
+.name-cell .nm{white-space:nowrap}
+th,td{padding-left:9px;padding-right:9px}
+.trunc{max-width:190px}
+.ch.sm{width:28px;height:28px}

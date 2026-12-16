@@ -98,6 +98,14 @@ function opsForFollow(w, map) {
 /* hooks called by redflag.js */
 function syncWeek(rep, oldClients) { Sync.add(opsForWeek(rep, (oldClients || []).map(c => rep.week.start + '|' + ckey(c)))); }
 function syncFollow(w, c) { Sync.add([{ action: 'upsertMany', payload: { table: 'rffollow', rows: [followRow(w, c.key, c.name, S.follow[w][c.key])] } }]); }
+function syncRemoveClient(rep, key) {
+  const w = rep.week.start;
+  Sync.add([
+    { action: 'removeMany', payload: { table: 'rfclients', ids: [w + '|' + key] } },
+    { action: 'removeMany', payload: { table: 'rffollow', ids: [w + '|' + key] } },
+    { action: 'upsertMany', payload: { table: 'rfweeks', rows: [weekRow(rep)] } },
+  ]);
+}
 function syncDeleteWeek(w, clients, follow) {
   Sync.add([
     { action: 'removeMany', payload: { table: 'rfclients', ids: clients.map(c => w + '|' + ckey(c)) } },
