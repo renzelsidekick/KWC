@@ -277,7 +277,32 @@ async function feeNote(id, el) {
   await Store.upsert('fees', Object.assign({}, x, { notes: el.value.trim() }));
   el.style.borderColor = 'var(--ok)'; setTimeout(() => { el.style.borderColor = ''; }, 1200); toast('Note saved');
 }
-async function setFee(id, patch) { const x = DB.fees.find(r => r.id === id); if (!x) return; await Store.upsert('fees', Object.assign({}, x, patch)); renderFees(); }
+async function setFee(id, patch) {
+  const x = DB.fees.find(r => r.id === id); if (!x) return;
+  const was = x.status === 'Charged';
+  const saved = await Store.upsert('fees', Object.assign({}, x, patch));
+  const now = saved && saved.status === 'Charged';
+  if (now !== was) await feeTaskLog(saved, now);
+  renderFees();
+}
+/* Ticking "Charged" adds a line to today's "Late cancel / no-show fees" task notes
+   (SOD / EOD), creating the task if it isn't there yet. Unticking takes the line out. */
+function feeTaskLine(f) {
+  const i = feeInfo(f);
+  return `✓ Charged ${f.client} · ${i.what}${f.className ? ' · ' + f.className : ''} · ${longDT(f.classDate, f.classTime)} · ${money(i.amount) || '$0'}`;
+}
+async function feeTaskLog(f, on) {
+  const t = today(), line = feeTaskLine(f), key = l => l.replace(/ · \$[\d.]+$/, '');
+  const isFeeTask = x => /late.?cancel|no.?show/i.test(x.task || '');
+  let task = DB.tasks.find(x => x.date === t && isFeeTask(x));
+  const lines = String(task ? task.notes || '' : '').split('\n').filter(l => l.trim());
+  const rest = lines.filter(l => key(l) !== key(line));
+  if (on) rest.push(line);
+  if (!task && !on) return;
+  if (!task) task = { date: t, task: 'Late cancel / no-show fees', category: 'Fees & Billing', priority: 'Medium', dueDate: t, status: 'Pending', notes: '', completedAt: '', createdAt: new Date().toISOString() };
+  await Store.upsert('tasks', Object.assign({}, task, { notes: rest.join('\n') }));
+  toast(on ? 'Charged · added to today\'s Late cancel / no-show fees task' : 'Removed from today\'s fees task');
+}
 async function waiveFee(id) {
   const why = await askText('Don\'t charge this one?', 'It moves to "Not charging". Add a reason for the record (optional).', 'e.g. staff member, sick, waived by Piper');
   if (why === null) return;

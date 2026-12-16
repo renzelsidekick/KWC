@@ -819,7 +819,7 @@ function taskRow(t, compact) {
         ${st === 'Overdue' ? `<span class="pill bad">Overdue · due ${shortDate(t.dueDate)}</span>` : t.dueDate && t.dueDate !== t.date ? `<span class="pill">Due ${shortDate(t.dueDate)}</span>` : ''}
         ${UI.taskView !== 'day' || compact ? `<span class="small muted">${shortDate(t.date)}</span>` : ''}
         ${st === 'Completed' && t.completedAt ? `<span class="small muted">Done ${esc(timeOf(t.completedAt))}</span>` : ''}</div>
-      ${compact ? (t.notes ? `<div class="small muted" style="margin-top:4px">📝 ${esc(t.notes)}</div>` : '') : `<textarea class="input note-bg" rows="1" placeholder="Notes / updates…" onchange="setTaskField('${id}','notes',this.value)">${esc(t.notes || '')}</textarea>`}
+      ${compact ? (t.notes ? `<div class="small muted" style="margin-top:4px">📝 ${esc(t.notes)}</div>` : '') : `<textarea class="input note-bg" rows="${Math.min(8, String(t.notes || '').split('\n').length)}" placeholder="Notes / updates…" onchange="setTaskField('${id}','notes',this.value)">${esc(t.notes || '')}</textarea>`}
     </div>
     ${compact ? '' : `<div class="row nowrap" style="gap:2px">
       ${st !== 'Completed' && t.date !== UI.day ? `<button class="icon" title="Move to ${shortDate(UI.day)}" onclick="moveTask('${id}')">${I.move}</button>` : ''}
@@ -1000,7 +1000,7 @@ function genMsg(type) {
   if (type === 'SOD') {
     m = `Good afternoon${mgr}! 🌿\n\nHere's my Start of Day (SOD) focus list for ${cfg.studio} — ${dmy(d)}${cfg.shift ? '\n🕑 Shift: ' + cfg.shift + ' (Melbourne time)' : ''}\n\n🌅 TODAY'S FOCUS\n`;
     if (!list.length) m += '• No tasks scheduled yet.\n';
-    list.forEach(t => { m += (t.status === 'Completed' ? '✅ ' : '☐ ') + t.task + (t.priority === 'High' ? ' (priority)' : '') + '\n'; if (t.notes) m += '   📝 ' + t.notes + '\n'; });
+    list.forEach(t => { m += (t.status === 'Completed' ? '✅ ' : '☐ ') + t.task + (t.priority === 'High' ? ' (priority)' : '') + '\n'; if (t.notes) m += '   📝 ' + String(t.notes).replace(/\n/g, '\n      ') + '\n'; });
     const late = overdue.filter(t => t.date !== d);
     if (late.length) { m += '\n⏳ CARRIED OVER\n'; late.forEach(t => m += '☐ ' + t.task + ' (due ' + dmy(t.dueDate) + ')\n'); }
     m += `\n📊 SUMMARY\n• Total tasks: ${list.length}\n• High priority: ${list.filter(t => t.priority === 'High').length}\n• Overdue: ${overdue.length}\n`;
@@ -1008,7 +1008,7 @@ function genMsg(type) {
   } else {
     const done = list.filter(t => t.status === 'Completed'), left = list.filter(t => t.status !== 'Completed');
     const pct = list.length ? Math.round(done.length / list.length * 100) : 0;
-    const bl = (arr, empty) => arr.length ? arr.map(t => '• ' + t.task + (t.notes ? '\n   📝 ' + t.notes : '')).join('\n') + '\n' : '• ' + empty + '\n';
+    const bl = (arr, empty) => arr.length ? arr.map(t => '• ' + t.task + (t.notes ? '\n   📝 ' + String(t.notes).replace(/\n/g, '\n      ') : '')).join('\n') + '\n' : '• ' + empty + '\n';
     m = `Hi${mgr},\n\n🌙 END OF DAY (EOD) — ${dmy(d)}\n\n✅ DONE\n${bl(done, 'No tasks completed today.')}\n🔄 STILL TO BE DONE\n${bl(left, 'Nothing outstanding.')}`;
     m += `\n📊 Completion: ${pct}% (${done.length} of ${list.length})\n• Overdue: ${overdue.length}\n`;
     m += `\nPlease let me know if there's anything you'd like me to prioritise in my next shift.\n\nHave a great evening! 😊\n${cfg.me}`;
