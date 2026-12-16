@@ -1255,6 +1255,23 @@ function labelTables(root) {
 }
 new MutationObserver(() => labelTables($('main'))).observe(document.getElementById('main'), { childList: true, subtree: true });
 
+/* ---------- keep open tabs in step ----------
+   Fees, Attendance and the Hub often sit in separate tabs. A change made in one tab
+   (e.g. Fees adding a line to today's task) must show in the others, and an older
+   tab must never save its stale copy over it. */
+const typing = () => { const a = document.activeElement; return a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !$('modalRoot').innerHTML; };
+window.addEventListener('storage', e => {
+  if (e.key !== DB_KEY || isSheet() || !e.newValue) return;
+  try { const d = JSON.parse(e.newValue); TABLES.forEach(t => DB[t] = (d[t] || []).map(r => normalise(t, r))); } catch (err) { return; }
+  if (!typing() && !$('modalRoot').innerHTML) render();
+});
+let _lastLoad = Date.now();
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !isSheet() || Date.now() - _lastLoad < 15000 || Sync.list().length) return;
+  _lastLoad = Date.now();
+  try { await Store.load(); if (!typing() && !$('modalRoot').innerHTML) render(); } catch (e) {}
+});
+
 /* ================= BOOT ================= */
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 async function boot() {
