@@ -442,29 +442,34 @@ function groupDetail(rep, kind, name) {
 const COLDEF = [
   ['name', 'Client', c => c.name],
   ['group', 'Membership', c => c.groups.join(', ')],
+  ['last', 'Last visit', c => c.lastVisit || '', 'wide'],
   ['days', 'Days', c => c.days ?? 9999],
   ['visits', 'Visits', c => c.visits],
   ['cls', 'Class type', c => c.cat],
   ['status', 'Status', c => c.status],
   ['phone', 'Phone', c => c.phone],
+  ['email', 'Email', c => c.email, 'wide'],
   ['fu', 'Contacted', c => contacted(c) ? 1 : 0],
-];
+]
 function sortList(list) {
   const col = COLDEF.find(c => c[0] === S.sort.key) || COLDEF[4], d = S.sort.dir;
   return list.slice().sort((a, b) => { const x = col[2](a), y = col[2](b); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * d || a.name.localeCompare(b.name); });
 }
 function table(list, o = {}) {
   const cols = COLDEF;
-  return `<div class="tbl-wrap"><table><thead><tr>${cols.map(c => `<th class="${S.sort.key === c[0] ? 'sorted' : ''}" onclick="sortBy('${c[0]}')">${c[1]}<span class="ar">${S.sort.key === c[0] ? (S.sort.dir > 0 ? '↑' : '↓') : '↕'}</span></th>`).join('')}</tr></thead>
+  const th = c => `<th class="${S.sort.key === c[0] ? 'sorted' : ''} ${c[3] || ''}" onclick="sortBy('${c[0]}')">${c[1]}<span class="ar">${S.sort.key === c[0] ? (S.sort.dir > 0 ? '↑' : '↓') : '↕'}</span></th>`;
+  return `<div class="tbl-wrap"><table class="ctbl"><thead><tr>${cols.map(th).join('')}</tr></thead>
   <tbody>${sortList(list).map(c => `<tr onclick="openClient('${esc(c.key)}')">
-    <td style="min-width:250px"><div class="name-cell"><div class="nm">${esc(c.name)}<small>${esc(c.id ? '#' + c.id : '')} ${repeatTag(c)}</small></div><span class="row2" style="flex-wrap:nowrap">${copySmsBtn(c)}${delBtn(c)}</span></div></td>
-    <td class="trunc" title="${esc(c.groups.join(', ') + ' · ' + c.options.join(', '))}"><div class="nm" style="font-weight:500">${esc(c.groups.join(', ') || '—')}<small>${esc(c.options.join(', '))}</small></div></td>
-    <td class="num">${c.status === 'away' ? c.days : '<span class="muted">—</span>'}</td>
-    <td class="num">${c.visits || '0'}</td>
-    <td class="trunc">${esc(c.cat || '—')}</td>
-    <td>${statusPill(c)}</td>
-    <td style="white-space:nowrap">${c.phone ? `<a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation()">${esc(c.phone)}</a>` : '<span class="muted">—</span>'}</td>
-    <td onclick="event.stopPropagation()"><div class="chs nowrap">${chChips(c, true)}</div></td>
+    <td class="c-name"><div class="name-cell"><div class="nm">${esc(c.name)}<small>${esc(c.id ? '#' + c.id : '')} ${repeatTag(c)}</small></div><span class="row2" style="flex-wrap:nowrap">${copySmsBtn(c)}${delBtn(c)}</span></div></td>
+    <td class="trunc" data-l="Membership" title="${esc(c.groups.join(', ') + ' · ' + c.options.join(', '))}"><div class="nm" style="font-weight:500">${esc(c.groups.join(', ') || '—')}<small>${esc(c.options.join(', '))}</small></div></td>
+    <td class="wide" data-l="Last visit">${c.lastVisit ? fmtNum(c.lastVisit) : '<span class="muted">—</span>'}</td>
+    <td class="num" data-l="Days away">${c.status === 'away' ? c.days : '<span class="muted">—</span>'}</td>
+    <td class="num" data-l="Visits (12 months)">${c.visits || '0'}</td>
+    <td class="trunc" data-l="Class type">${esc(c.cat || '—')}</td>
+    <td data-l="Status">${statusPill(c)}</td>
+    <td style="white-space:nowrap" data-l="Phone">${c.phone ? `<a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation()">${esc(c.phone)}</a>` : '<span class="muted">—</span>'}</td>
+    <td class="wide trunc" data-l="Email">${c.email ? `<a href="mailto:${esc(c.email)}" onclick="event.stopPropagation()">${esc(c.email)}</a>` : '<span class="muted">—</span>'}</td>
+    <td onclick="event.stopPropagation()" data-l="Contacted"><div class="chs nowrap">${chChips(c, true)}</div></td>
   </tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted" style="text-align:center;padding:30px">No clients match.</td></tr>`}</tbody></table></div>`;
 }
 function sortBy(k) { S.sort = { key: k, dir: S.sort.key === k ? -S.sort.dir : (k === 'days' || k === 'visits' ? -1 : 1) }; render(); }
@@ -592,6 +597,14 @@ function delWeek(w) {
   if (S.week === w) S.week = null;
   render();
 }
+
+/* ---------- full screen ---------- */
+function toggleFull() {
+  const d = document;
+  if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  else { const el = d.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen).call(el); }
+}
+document.addEventListener('fullscreenchange', () => document.body.classList.toggle('is-full', !!document.fullscreenElement));
 
 /* ---------- events ---------- */
 window.addEventListener('hashchange', () => { closeClient(); render(); });

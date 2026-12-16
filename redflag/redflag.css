@@ -296,3 +296,38 @@ body.locked .tabs,body.locked .top-act{display:none!important}
 th,td{padding-left:9px;padding-right:9px}
 .trunc{max-width:190px}
 .ch.sm{width:28px;height:28px}
+
+/* ---------- full width + full screen ---------- */
+.top-in{max-width:none;padding-left:32px;padding-right:32px}
+main{max-width:none;padding-left:32px;padding-right:32px}
+.hero{padding-left:32px;padding-right:32px}
+.hero-in{max-width:none}
+.c-name{min-width:250px}
+.wide{display:none}
+@media (min-width:1500px){.wide{display:table-cell}.trunc{max-width:260px}}
+.icon-btn{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#fff}
+.icon-btn svg{width:16px;height:16px}
+.icon-btn:hover{background:rgba(255,255,255,.16)}
+body.is-full .top{position:sticky}
+@supports not (selector(:fullscreen)){.icon-btn{display:none}}
+
+/* ---------- phones: client rows become cards ---------- */
+@media (max-width:860px){
+  .top-in,main{padding-left:14px;padding-right:14px}
+  .hero{padding-left:14px;padding-right:14px}
+  .tbl-wrap{background:transparent;border:0;box-shadow:none;overflow:visible}
+  table.ctbl thead{display:none}
+  table.ctbl,table.ctbl tbody,table.ctbl tr,table.ctbl td{display:block;width:100%}
+  table.ctbl tr{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px;box-shadow:var(--shadow)}
+  table.ctbl td{border:0;padding:5px 0;max-width:none;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:12px}
+  table.ctbl td.wide{display:flex}
+  table.ctbl td[data-l]::before{content:attr(data-l);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);flex:none}
+  table.ctbl td.c-name{display:block;min-width:0;padding-bottom:8px;margin-bottom:4px;border-bottom:1px solid var(--mist-2)}
+  table.ctbl td .nm small{white-space:normal}
+  table.ctbl td.trunc .nm{text-align:right}
+  .name-cell .nm{white-space:normal}
+  .card{padding:16px}
+  .toolbar .select{flex:1 1 45%}
+  .fu-row{grid-template-columns:1fr;gap:8px}
+}
+@media (max-width:860px){.icon-btn{display:none}}
