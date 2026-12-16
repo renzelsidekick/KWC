@@ -155,7 +155,9 @@ function renderSync() {
 /* ---------- connect / disconnect ---------- */
 function syncCard() {
   const c = conn();
-  if (!c) return `<div class="card"><h3>Sync &amp; sharing</h3><p class="small muted">Right now everything is saved in <b>this browser only</b>. Connect to the KWC Google Sheet to see the same reports, ticks and notes on any device, and to share the report.</p>${connectForm()}</div>`;
+  if (!c) return `<div class="card"><h3>Sync &amp; sharing</h3><p class="small muted">Right now everything is saved in <b>this browser only</b>. Connect to the KWC Google Sheet to see the same reports, ticks and notes on any device, and to share the report.</p>${connectForm()}
+    <div class="share"><span class="lbl">Share the report</span><p class="small muted">Connect above first, with the Google Sheet link (the Apps Script link ending in /exec, in KWC Hub → Settings) and your KWC Hub PIN. The <b>Copy share link</b> button then shows here.</p>
+      <button class="btn sm" disabled style="opacity:.5;cursor:not-allowed">${ICON.copy} Copy share link</button></div></div>`;
   const status = Sync.state === 'error' ? `<b style="color:var(--bad)">Can't reach the Google Sheet:</b> ${esc(Sync.err)}.` : '<b style="color:var(--ok)">Connected.</b>';
   if (c.role === 'redflag') return `<div class="card"><h3>Sync</h3><p class="small muted">${status} You're logged in as <b>${esc(c.user || 'guest')}</b>. You see the same report as the KWC team, and your follow-up ticks and notes are shared with them.</p>
     <div class="row2"><button class="btn sm" onclick="pullSheet()">Refresh now</button><button class="btn sm ghost" onclick="disconnectSheet()">Log out</button></div></div>`;
