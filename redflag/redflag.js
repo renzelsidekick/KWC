@@ -283,18 +283,20 @@ function render() {
   $('#tip').classList.remove('on');
   document.querySelectorAll('#tabs a').forEach(x => x.classList.toggle('on', x.dataset.r === r));
   renderWeekSel();
-  const rep = current();
+  const full = current();
+  if (full) enrich(full);
+  const rep = live(full);
   const main = $('#main');
   const locked = !conn() && !!localStorage.getItem(LINK);
   document.body.classList.toggle('locked', locked);
   if (locked) { main.innerHTML = loginView(); return; }
   if (!rep && (r !== 'history' || isViewer())) { main.innerHTML = isViewer() ? viewerWaiting() : emptyView(); return; }
-  if (rep) enrich(rep);
   if (r === 'memberships' || r === 'classes') {
     const kind = r === 'memberships' ? 'm' : 'c';
     main.innerHTML = a ? groupDetail(rep, kind, a) : groupIndex(rep, kind);
   } else if (r === 'clients') main.innerHTML = clientsView(rep);
   else if (r === 'history') main.innerHTML = historyView();
+  else if (r === 'removed') main.innerHTML = removedView(full);
   else if (r === 'followups') main.innerHTML = followupsView(rep);
   else main.innerHTML = overview(rep);
   window.scrollTo(0, 0);
@@ -374,7 +376,7 @@ function overview(rep) {
   const mg = groupsOf(rep, 'm'), cg = groupsOf(rep, 'c');
   const priority = L.filter(c => c.status !== 'back').sort((a, b) => (b.auto - a.auto) || (b.streak - a.streak) || ((b.days ?? 999) - (a.days ?? 999))).slice(0, 8);
   const prevRep = S.reports[addDays(rep.week.start, -7)];
-  const delta = prevRep ? n - prevRep.clients.length : null;
+  const delta = prevRep ? n - liveClients(prevRep).length : null;
   return hero(rep, `<em>${n}</em> ${n === 1 ? 'member' : 'members'} didn't come in last week`,
     `${total ? `That's ${pct(n, total)}% of ${total} active members. ` : ''}${ct.back ? `${ct.back} have already come back since Sunday. ` : ''}${prevRep ? `${repeat} were also on last week's list${delta ? `, and the list is ${delta > 0 ? 'up' : 'down'} ${Math.abs(delta)} on last week` : ''}.` : ''}`) +
   `<div class="lift grid g4">
@@ -503,12 +505,16 @@ function clientsView(rep) {
   </div>`;
 }
 function refreshTable() {
-  const rep = current(), list = filtered(rep);
+  const rep = live(current()), list = filtered(rep);
   $('#tbl').innerHTML = table(list);
   $('#cnt').textContent = plural(list.length, 'client') + ' of ' + rep.clients.length;
 }
 
 /* ---------- client drawer ---------- */
+/* clients taken off a week's list stay in the data, marked removed, and show on the Removed tab */
+const removedAt = (w, c) => ((S.follow[w] || {})[ckey(c)] || {}).removed || null;
+const liveClients = r => r.clients.filter(c => !removedAt(r.week.start, c));
+const live = r => r && Object.assign({}, r, { clients: liveClients(r) });
 function findClient(k) { const r = current(); return r && r.clients.find(c => c.key === k); }
 function openClient(k) {
   const c = findClient(k); if (!c) return;
@@ -524,7 +530,7 @@ function openClient(k) {
         ${tel ? `<a class="btn sm" href="tel:${esc(tel)}">${ICON.phone} Call</a><a class="btn sm" href="sms:${esc(tel)}">${ICON.sms} Text</a>` : ''}
         ${c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">${ICON.mail} Email</a>` : ''}
         ${tel ? `<button class="btn sm" onclick="copyText('${esc(c.phone)}')">${ICON.copy} Copy phone</button>` : ''}
-        <button class="btn sm viewer-hide" onclick="removeClient('${esc(c.key)}')">${TRASH} Remove from list</button>
+        ${removedAt(S.week, c) ? `<button class="btn sm viewer-hide" onclick="restoreClient('${esc(c.key)}');closeClient()">↩ Restore to list</button>` : `<button class="btn sm viewer-hide" onclick="removeClient('${esc(c.key)}')">${TRASH} Remove from list</button>`}
       </div></div>
     <div class="d-body">
       ${followPanel(c)}
@@ -565,23 +571,23 @@ function exportRows(list, label) {
   XLSX.utils.book_append_sheet(wb, ws, 'Clients');
   XLSX.writeFile(wb, `KWC Red Flag ${label} ${fmt(rep.week.start, { noYear: true })} - ${fmt(rep.week.end)}.xlsx`.replace(/[\\/:*?"<>|]/g, ''));
 }
-function exportFiltered() { exportRows(filtered(current()), 'clients'); }
+function exportFiltered() { exportRows(filtered(live(current())), 'clients'); }
 function exportCSV(keysJson, name) { const ks = new Set(JSON.parse(keysJson)); exportRows(current().clients.filter(c => ks.has(c.key)), name); }
 
 /* ---------- history ---------- */
 function historyView() {
   const ws = weeks();
   if (!ws.length) return emptyView();
-  const asc = ws.slice(0, 12).reverse(), max = Math.max(1, ...asc.map(w => S.reports[w].clients.length));
+  const asc = ws.slice(0, 12).reverse(), max = Math.max(1, ...asc.map(w => liveClients(S.reports[w]).length));
   const rep = current();
-  return hero(enrich(rep), 'History', `Every Monday upload is kept (up to ${MAX_WEEKS} weeks), so you can compare weeks and spot members who keep showing up.`) +
+  return hero(live(enrich(rep)), 'History', `Every Monday upload is kept (up to ${MAX_WEEKS} weeks), so you can compare weeks and spot members who keep showing up.`) +
   `<div class="lift grid g-side">
     <div class="card"><div class="card-h"><h3>Zero-session members by week</h3></div>
-      <div class="spark">${asc.map(w => { const r = S.reports[w], n = r.clients.length; return `<div data-tip="<b>${n}</b> on ${esc(weekLabel(r.week))}${r.total ? `<br>${pct(n, r.total)}% of ${r.total} active` : ''}"><b>${n}</b><i style="height:0" data-h="${n / max * 110}px"></i><span>${fmt(w, { noYear: true })}</span></div>`; }).join('')}</div></div>
+      <div class="spark">${asc.map(w => { const r = S.reports[w], n = liveClients(r).length; return `<div data-tip="<b>${n}</b> on ${esc(weekLabel(r.week))}${r.total ? `<br>${pct(n, r.total)}% of ${r.total} active` : ''}"><b>${n}</b><i style="height:0" data-h="${n / max * 110}px"></i><span>${fmt(w, { noYear: true })}</span></div>`; }).join('')}</div></div>
     ${syncCard()}
   </div>
   <div class="card mt"><div class="hist-row lbl" style="border:0"><span>Week</span><span>Zero sessions</span><span>Still no visit</span><span>Came back</span><span>None in 12m</span><span></span></div>
-  ${ws.map(w => { const r = enrich(S.reports[w]), ct = counts(r.clients); return `<div class="hist-row">
+  ${ws.map(w => { const r = live(enrich(S.reports[w])), ct = counts(r.clients); return `<div class="hist-row">
     <span><a href="#/overview" onclick="S.week='${w}'"><b>${esc(weekLabel(r.week))}</b></a><br><span class="small muted">${esc(r.file)}</span></span>
     <span><b>${r.clients.length}</b>${r.total ? ` <span class="muted small">of ${r.total}</span>` : ''}</span><span>${ct.away}</span><span>${ct.back}</span><span>${ct.none}</span>
     <span>${isViewer() ? '' : `<button class="btn sm ghost" onclick="delWeek('${w}')">Delete</button>`}</span></div>`; }).join('')}</div>`;

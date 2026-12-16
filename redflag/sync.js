@@ -55,14 +55,14 @@ const clientFromRow = r => ({
   lastOpt: r.lastOpt || '', expiry: r.expiry || '', phone: r.phone || '', email: r.email || '', notes: r.notes || '',
 });
 const weekRow = rep => ({ id: rep.week.start, weekStart: rep.week.start, weekEnd: rep.week.end, file: rep.file, importedAt: rep.importedAt, total: String(rep.total || 0), groups: JSON.stringify(rep.groups || {}), clients: String(rep.clients.length), updated: nowIso() });
-const followRow = (w, key, name, f) => ({ id: w + '|' + key, weekStart: w, client: key, name, sms: f.sms || '', email: f.email || '', call: f.call || '', done: f.done ? 'Yes' : '', outcome: f.outcome || '', note: f.note || '', updated: f.at || nowIso() });
+const followRow = (w, key, name, f) => ({ id: w + '|' + key, weekStart: w, client: key, name, sms: f.sms || '', email: f.email || '', call: f.call || '', done: f.removed ? 'Removed ' + f.removed : f.done ? 'Yes' : '', outcome: f.outcome || '', note: f.note || '', updated: f.at || nowIso() });
 
 /* ---------- write queue (survives reloads and going offline) ---------- */
 const Sync = {
-  state: 'local', err: '', busy: false, sheet: '',
+  state: 'local', err: '', busy: false, sheet: '', gen: 0,
   list: () => readJSON(PEND, []),
   set: l => writeJSON(PEND, l),
-  add(ops) { if (!conn()) return; this.set(this.list().concat(ops)); this.flush(); },
+  add(ops) { this.gen++; if (!conn()) return; this.set(this.list().concat(ops)); this.flush(); },
   async flush() {
     if (this.busy || !conn()) return false;
     this.busy = true; this.state = 'saving'; renderSync();
@@ -98,14 +98,6 @@ function opsForFollow(w, map) {
 /* hooks called by redflag.js */
 function syncWeek(rep, oldClients) { Sync.add(opsForWeek(rep, (oldClients || []).map(c => rep.week.start + '|' + ckey(c)))); }
 function syncFollow(w, c) { Sync.add([{ action: 'upsertMany', payload: { table: 'rffollow', rows: [followRow(w, c.key, c.name, S.follow[w][c.key])] } }]); }
-function syncRemoveClient(rep, key) {
-  const w = rep.week.start;
-  Sync.add([
-    { action: 'removeMany', payload: { table: 'rfclients', ids: [w + '|' + key] } },
-    { action: 'removeMany', payload: { table: 'rffollow', ids: [w + '|' + key] } },
-    { action: 'upsertMany', payload: { table: 'rfweeks', rows: [weekRow(rep)] } },
-  ]);
-}
 function syncDeleteWeek(w, clients, follow) {
   Sync.add([
     { action: 'removeMany', payload: { table: 'rfclients', ids: clients.map(c => w + '|' + ckey(c)) } },
@@ -121,6 +113,7 @@ async function pullSheet(quiet) {
   if (Sync.list().length && !(await Sync.flush())) return;       // keep local changes until they're saved
   if (!quiet) { Sync.state = 'loading'; renderSync(); }
   try {
+    const gen = Sync.gen;
     const [wk, cl, fo] = await Promise.all(['rfweeks', 'rfclients', 'rffollow'].map(t => rfApi('list', { table: t })));
     if (!localStorage.getItem(MIG) && !isViewer()) {                             // first time: copy this browser's weeks up
       localStorage.setItem(MIG, nowIso());
@@ -129,6 +122,7 @@ async function pullSheet(quiet) {
       Object.keys(S.follow).filter(w => S.reports[w] && !have.has(w)).forEach(w => ops.push(...opsForFollow(w, S.follow[w])));
       if (ops.length) { toast('Copying the weeks saved in this browser to the Google Sheet…'); Sync.add(ops); await Sync.flush(); return pullSheet(true); }
     }
+    if (gen !== Sync.gen || Sync.list().length) { Sync.state = 'ok'; renderSync(); return; }   // changed while loading: keep local, the next refresh picks it up
     const reports = {}, follow = {};
     wk.forEach(r => {
       if (!r.weekStart) return;
@@ -138,7 +132,7 @@ async function pullSheet(quiet) {
     cl.forEach(r => { if (reports[r.weekStart]) reports[r.weekStart].clients.push(clientFromRow(r)); });
     fo.forEach(r => {
       if (!r.weekStart || !r.client) return;
-      (follow[r.weekStart] = follow[r.weekStart] || {})[r.client] = { sms: r.sms || null, email: r.email || null, call: r.call || null, done: r.done === 'Yes', outcome: r.outcome || '', note: r.note || '', at: r.updated || '' };
+      (follow[r.weekStart] = follow[r.weekStart] || {})[r.client] = { sms: r.sms || null, email: r.email || null, call: r.call || null, done: r.done === 'Yes', removed: /^Removed /.test(r.done || '') ? r.done.slice(8) : null, outcome: r.outcome || '', note: r.note || '', at: r.updated || '' };
     });
     const changed = JSON.stringify([reports, follow]) !== JSON.stringify([stripE(S.reports), S.follow]);
     S.reports = reports; S.follow = follow;

@@ -184,14 +184,27 @@ const TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 function delBtn(c) { return `<button class="del-btn viewer-hide" onclick="event.stopPropagation();removeClient('${esc(c.key)}')" data-tip="Remove ${esc(c.name)} from this week's list" aria-label="Remove ${esc(c.name)}">${TRASH}</button>`; }
 function removeClient(k) {
   if (isViewer()) return;
-  const rep = current(), c = findClient(k); if (!c) return;
-  if (!confirm('Remove ' + c.name + ' from the ' + weekLabel(rep.week) + ' list?' + (conn() ? ' It is removed for everyone.' : ''))) return;
-  rep.clients = rep.clients.filter(x => x.key !== k);
-  if (S.follow[S.week]) { delete S.follow[S.week][k]; writeJSON(FKEY, S.follow); }
-  writeJSON(RKEY, S.reports);
-  syncRemoveClient(rep, k);
-  Object.values(S.reports).forEach(r => delete r._e);
+  const c = findClient(k); if (!c) return;
+  setFu(c, { removed: new Date().toISOString() });
   closeClient();
-  toast(c.name + ' removed from this week\'s list');
+  toast(c.name + ' moved to Removed');
   render();
+}
+function restoreClient(k) {
+  const c = findClient(k); if (!c) return;
+  setFu(c, { removed: null });
+  toast(c.name + ' is back on the list');
+  render();
+}
+function removedView(rep) {
+  if (!rep) return emptyView();
+  const w = rep.week.start, gone = rep.clients.filter(c => removedAt(w, c)).sort((a, b) => removedAt(w, b).localeCompare(removedAt(w, a)));
+  return hero(live(rep), 'Removed clients', `Clients taken off the ${esc(weekLabel(rep.week))} list. They no longer show in memberships, class types, clients or follow-ups. Restore puts them back.`) +
+  `<div class="lift card">${gone.length ? `<div class="fu-list">${gone.map(c => `<div class="fu-row" onclick="openClient('${esc(c.key)}')">
+      <div class="nm">${esc(c.name)}<small>${esc(c.id ? '#' + c.id + ' · ' : '')}${esc(c.groups.join(', ') || '—')} · ${esc(c.options[0] || '')}</small></div>
+      <div>${statusPill(c)}</div>
+      <div class="small">${esc(c.cat || '—')}<br><span class="muted">${esc(c.phone || '')}</span></div>
+      <div class="small muted">Removed ${new Date(removedAt(w, c)).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })}</div>
+      <div onclick="event.stopPropagation()">${isViewer() ? '' : `<button class="btn sm navy" onclick="restoreClient('${esc(c.key)}')">↩ Restore</button>`}</div>
+    </div>`).join('')}</div>` : '<div class="muted" style="padding:30px;text-align:center">Nobody has been removed from this week’s list.</div>'}</div>`;
 }
