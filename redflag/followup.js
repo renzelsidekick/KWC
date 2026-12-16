@@ -42,8 +42,8 @@ function tplsFor(c, ch) {
 
 /* ---------- placeholders, filled from the client's row in the Excel ---------- */
 const PH = [
-  ['first', 'First name', c => { const f = (c.name.split(/\s+/)[0] || ''); return f.charAt(0).toUpperCase() + f.slice(1).toLowerCase(); }],
-  ['name', 'Full name', c => c.name],
+  ['first', 'First name', c => { const f = (dn(c).split(/\s+/)[0] || ''); return f.charAt(0).toUpperCase() + f.slice(1).toLowerCase(); }],
+  ['name', 'Full name', c => dn(c)],
   ['membership', 'Membership group', c => c.groups[0] || 'membership'],
   ['pricing', 'Pricing option', c => c.options[0] || c.lastOpt || 'membership'],
   ['lastvisit', 'Last visit date', c => c.lastVisit ? fmt(c.lastVisit, { noYear: c.lastVisit.slice(0, 4) === today().slice(0, 4) }) : 'a while'],
@@ -78,7 +78,7 @@ function toggleCh(k, ch) {
   const c = findClient(k); if (!c) return;
   const on = !fu(c)[ch];
   setFu(c, { [ch]: on ? new Date().toISOString() : null });
-  toast(on ? CH[ch].label + ' for ' + c.name : CH[ch].label + ' cleared');
+  toast(on ? CH[ch].label + ' for ' + dn(c) : CH[ch].label + ' cleared');
   rerender(k);
 }
 function setOutcome(k, v) { const c = findClient(k); if (c) { setFu(c, { outcome: v }); rerender(k); } }
@@ -89,13 +89,40 @@ function chChips(c, small) {
 }
 
 /* ---------- copying ---------- */
-function copyMsg(text, k, ch) {
-  navigator.clipboard.writeText(text).then(() => {
-    const c = k && findClient(k);
-    if (c && ch && !fu(c)[ch]) { setFu(c, { [ch]: new Date().toISOString() }); toast('Copied and marked as ' + CH[ch].label + ' for ' + c.name); rerender(k); }
-    else toast('Copied to clipboard. Paste it into Mindbody.');
-  }, () => toast('Could not copy. Select the text and copy it by hand.'));
+/* copy that works everywhere: the old copy command first (fine inside a click, even where the
+   clipboard API is blocked), then the clipboard API, and if both fail a box to copy by hand */
+function copyToClipboard(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0';
+    document.body.appendChild(ta);
+    ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    ta.remove();
+    if (ok) return Promise.resolve();
+  } catch (e) { }
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+  return Promise.reject(new Error('no clipboard'));
 }
+function markCopied(k, ch) {
+  const c = k && findClient(k);
+  if (c && ch && !fu(c)[ch]) { setFu(c, { [ch]: new Date().toISOString() }); toast('Copied and marked as ' + CH[ch].label + ' for ' + dn(c)); rerender(k); }
+  else toast('Copied. Paste it into Mindbody.');
+}
+function copyMsg(text, k, ch) {
+  copyToClipboard(text).then(() => markCopied(k, ch), () => showCopyBox(text, k, ch));
+}
+function showCopyBox(text, k, ch) {
+  let box = document.getElementById('copyBox');
+  if (!box) { box = document.createElement('div'); box.id = 'copyBox'; document.body.appendChild(box); }
+  box.innerHTML = `<div class="cb-in"><h3>Copy this message</h3><p class="small muted">Your browser blocked automatic copying. The text is selected: press <b>Ctrl+C</b> (or <b>Cmd+C</b> on a Mac), or long-press on a phone and choose Copy.</p>
+    <textarea class="note msg" id="cbText" rows="7" readonly>${esc(text)}</textarea>
+    <div class="row2" style="justify-content:flex-end;margin-top:12px"><button class="btn sm" onclick="closeCopyBox()">Close</button>${k && ch ? `<button class="btn sm navy" onclick="closeCopyBox();markCopied('${esc(k)}','${ch}')">Done, mark as ${CH[ch].label}</button>` : ''}</div></div>`;
+  box.classList.add('on'); $('#tip').classList.remove('on');
+  const t = document.getElementById('cbText'); t.focus(); t.select();
+}
+function closeCopyBox() { const b = document.getElementById('copyBox'); if (b) b.classList.remove('on'); }
 function copyFromBox(id, k, ch) { copyMsg(document.getElementById(id).value, k, ch); }
 
 /* ---------- panels inside the client drawer ---------- */
@@ -120,7 +147,7 @@ function templatePanel(c) {
     <div class="row2"><div class="seg">${['sms', 'email'].map(x => `<button class="${x === ch ? 'on' : ''}" onclick="S.tplCh='${x}';rerender('${esc(c.key)}')">${x === 'sms' ? 'SMS' : 'Email'}</button>`).join('')}</div>
       ${list.length ? `<select class="select" style="flex:1" onchange="S.tplPick['${esc(c.key)}${ch}']=this.value;rerender('${esc(c.key)}')">${list.map(x => `<option value="${esc(x.id)}" ${t && x.id === t.id ? 'selected' : ''}>${esc(x.name)} · ${esc(FOR[x.for] || '')}</option>`).join('')}</select>` : ''}</div>
     ${!t ? `<p class="muted small">No message for this client.</p>` : `
-      ${missing ? `<div class="warn-box">No ${ch === 'sms' ? 'phone number' : 'email'} for ${esc(c.name)} in the Excel.</div>` : ''}
+      ${missing ? `<div class="warn-box">No ${ch === 'sms' ? 'phone number' : 'email'} for ${esc(dn(c))} in the Excel.</div>` : ''}
       ${ch === 'email' ? `<div class="row2 mt"><input class="input" id="tplSubj" style="flex:1" value="${esc(fill(t.subject, c))}"><button class="btn sm" onclick="copyFromBox('tplSubj')">${ICON.copy} Subject</button></div>` : ''}
       <textarea class="note mt msg" id="tplBody" rows="${ch === 'email' ? 12 : 6}">${esc(body)}</textarea>
       <div class="row2" style="justify-content:space-between;margin-top:8px">
@@ -160,12 +187,12 @@ function followupsView(rep) {
 function fuRow(c) {
   const te = tplsFor(c, 'email')[0], f = fu(c);
   return `<div class="fu-row" onclick="openClient('${esc(c.key)}')">
-    <div class="name-cell"><div class="nm">${esc(c.name)}<small>${esc(c.groups.join(', ') || '—')} · ${esc(c.options[0] || '')}</small></div><span class="row2" style="flex-wrap:nowrap">${copySmsBtn(c)}${delBtn(c)}</span></div>
+    <div class="name-cell"><div class="nm">${esc(dn(c))}<small>${esc(c.groups.join(', ') || '—')} · ${esc(c.options[0] || '')}</small></div><span class="row2" style="flex-wrap:nowrap">${copySmsBtn(c)}${delBtn(c)}</span></div>
     <div>${statusPill(c)} ${repeatTag(c)}</div>
     <div class="small">${c.phone ? esc(c.phone) : '<span class="muted">No phone</span>'}<br><span class="muted trunc" style="display:inline-block;max-width:200px">${esc(c.email || 'No email')}</span></div>
     <div class="chs" onclick="event.stopPropagation()">${chChips(c, true)}${f.outcome ? `<span class="chip">${esc(f.outcome)}</span>` : ''}</div>
     <div class="row2" onclick="event.stopPropagation()">
-      ${te && c.email ? `<button class="btn sm" data-tip="Open the “${esc(te.name)}” email for ${esc(c.name)}" onclick="S.tplCh='email';openClient('${esc(c.key)}')">${ICON.mail} Email</button>` : ''}
+      ${te && c.email ? `<button class="btn sm" data-tip="Open the “${esc(te.name)}” email for ${esc(dn(c))}" onclick="S.tplCh='email';openClient('${esc(c.key)}')">${ICON.mail} Email</button>` : ''}
     </div>
   </div>`;
 }
@@ -176,24 +203,24 @@ function copySms(k) { const c = findClient(k); if (c) copyMsg(smsFor(c), k, 'sms
 function copySmsBtn(c) {
   const msg = smsFor(c), sent = fu(c).sms;
   if (!msg) return '';
-  return `<button class="copy-sms ${sent ? 'sent' : ''}" onclick="event.stopPropagation();copySms('${esc(c.key)}')" data-tip="${esc('<b>' + (sent ? 'SMS sent ' + shortDate(sent) + '. Click to copy again.' : 'Copy this SMS for ' + esc(c.name)) + '</b><br>' + esc(msg))}">${ICON.copy}<span>${sent ? 'SMS sent' : 'Copy SMS'}</span></button>`;
+  return `<button class="copy-sms ${sent ? 'sent' : ''}" onclick="event.stopPropagation();copySms('${esc(c.key)}')" data-tip="${esc('<b>' + (sent ? 'SMS sent ' + shortDate(sent) + '. Click to copy again.' : 'Copy this SMS for ' + esc(dn(c))) + '</b><br>' + esc(msg))}">${ICON.copy}<span>${sent ? 'SMS sent' : 'Copy SMS'}</span></button>`;
 }
 
 /* ---------- remove a client who is off the list ---------- */
 const TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>';
-function delBtn(c) { return `<button class="del-btn viewer-hide" onclick="event.stopPropagation();removeClient('${esc(c.key)}')" data-tip="Remove ${esc(c.name)} from this week's list" aria-label="Remove ${esc(c.name)}">${TRASH}</button>`; }
+function delBtn(c) { return `<button class="del-btn viewer-hide" onclick="event.stopPropagation();removeClient('${esc(c.key)}')" data-tip="Remove ${esc(dn(c))} from this week's list" aria-label="Remove ${esc(dn(c))}">${TRASH}</button>`; }
 function removeClient(k) {
   if (isViewer()) return;
   const c = findClient(k); if (!c) return;
   setFu(c, { removed: new Date().toISOString() });
   closeClient();
-  toast(c.name + ' moved to Removed');
+  toast(dn(c) + ' moved to Removed');
   render();
 }
 function restoreClient(k) {
   const c = findClient(k); if (!c) return;
   setFu(c, { removed: null });
-  toast(c.name + ' is back on the list');
+  toast(dn(c) + ' is back on the list');
   render();
 }
 function removedView(rep) {
@@ -201,7 +228,7 @@ function removedView(rep) {
   const w = rep.week.start, gone = rep.clients.filter(c => removedAt(w, c)).sort((a, b) => removedAt(w, b).localeCompare(removedAt(w, a)));
   return hero(live(rep), 'Removed clients', `Clients taken off the ${esc(weekLabel(rep.week))} list. They no longer show in memberships, class types, clients or follow-ups. Restore puts them back.`) +
   `<div class="lift card">${gone.length ? `<div class="fu-list">${gone.map(c => `<div class="fu-row" onclick="openClient('${esc(c.key)}')">
-      <div class="nm">${esc(c.name)}<small>${esc(c.id ? '#' + c.id + ' · ' : '')}${esc(c.groups.join(', ') || '—')} · ${esc(c.options[0] || '')}</small></div>
+      <div class="nm">${esc(dn(c))}<small>${esc(c.id ? '#' + c.id + ' · ' : '')}${esc(c.groups.join(', ') || '—')} · ${esc(c.options[0] || '')}</small></div>
       <div>${statusPill(c)}</div>
       <div class="small">${esc(c.cat || '—')}<br><span class="muted">${esc(c.phone || '')}</span></div>
       <div class="small muted">Removed ${new Date(removedAt(w, c)).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })}</div>

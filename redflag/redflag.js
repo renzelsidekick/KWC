@@ -214,6 +214,8 @@ function current() {
   return S.week ? S.reports[S.week] : null;
 }
 const ckey = c => c.id || norm(c.name);
+/* Mindbody exports names as "Last, First": show them as "First Last" */
+const dn = c => { const n = String(c.name || '').trim(), m = n.match(/^([^,]+),\s*(.+)$/); return m ? m[2].trim() + ' ' + m[1].trim() : n; };
 function enrich(rep) {
   if (rep._e) return rep;
   const end = rep.week.end;
@@ -393,7 +395,7 @@ function overview(rep) {
     <div class="card"><div class="card-h"><div><h3>By class type</h3><div class="small muted">Service category of each client's last visit</div></div><a class="btn sm" href="#/classes">Open</a></div>${bars(cg.slice(0, 10), 'c', rep)}</div>
     <div class="card"><div class="card-h"><div><h3>Call these first</h3><div class="small muted">Auto-renewing and longest away · ${done} of ${n} contacted · <a href="#/followups">Follow-ups</a></div></div></div>
       <div class="bars">${priority.map(c => `<a class="bar" style="grid-template-columns:1fr auto" href="javascript:void 0" onclick="openClient('${esc(c.key)}')">
-        <span class="nm">${esc(c.name)}<small>${esc(c.groups.join(', ') || '—')}${c.auto ? ' · auto-renew' : ''}</small></span>
+        <span class="nm">${esc(dn(c))}<small>${esc(c.groups.join(', ') || '—')}${c.auto ? ' · auto-renew' : ''}</small></span>
         <span class="row2" style="flex-wrap:nowrap">${copySmsBtn(c)} ${repeatTag(c)} ${c.days != null ? `<b>${c.days}</b> <span class="muted small">days</span>` : '<span class="muted small">none in 12m</span>'}</span></a>`).join('') || '<div class="muted">Everyone has come back. Nice.</div>'}</div></div>
   </div>`;
 }
@@ -442,7 +444,7 @@ function groupDetail(rep, kind, name) {
 
 /* ---------- client table ---------- */
 const COLDEF = [
-  ['name', 'Client', c => c.name],
+  ['name', 'Client', c => dn(c)],
   ['group', 'Membership', c => c.groups.join(', ')],
   ['last', 'Last visit', c => c.lastVisit || '', 'wide'],
   ['days', 'Days', c => c.days ?? 9999],
@@ -455,14 +457,14 @@ const COLDEF = [
 ]
 function sortList(list) {
   const col = COLDEF.find(c => c[0] === S.sort.key) || COLDEF[4], d = S.sort.dir;
-  return list.slice().sort((a, b) => { const x = col[2](a), y = col[2](b); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * d || a.name.localeCompare(b.name); });
+  return list.slice().sort((a, b) => { const x = col[2](a), y = col[2](b); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * d || dn(a).localeCompare(dn(b)); });
 }
 function table(list, o = {}) {
   const cols = COLDEF;
   const th = c => `<th class="${S.sort.key === c[0] ? 'sorted' : ''} ${c[3] || ''}" onclick="sortBy('${c[0]}')">${c[1]}<span class="ar">${S.sort.key === c[0] ? (S.sort.dir > 0 ? '↑' : '↓') : '↕'}</span></th>`;
   return `<div class="tbl-wrap"><table class="ctbl"><thead><tr>${cols.map(th).join('')}</tr></thead>
   <tbody>${sortList(list).map(c => `<tr onclick="openClient('${esc(c.key)}')">
-    <td class="c-name"><div class="name-cell"><div class="nm">${esc(c.name)}<small>${esc(c.id ? '#' + c.id : '')} ${repeatTag(c)}</small></div><span class="row2" style="flex-wrap:nowrap">${copySmsBtn(c)}${delBtn(c)}</span></div></td>
+    <td class="c-name"><div class="name-cell"><div class="nm">${esc(dn(c))}<small>${esc(c.id ? '#' + c.id : '')} ${repeatTag(c)}</small></div><span class="row2" style="flex-wrap:nowrap">${copySmsBtn(c)}${delBtn(c)}</span></div></td>
     <td class="trunc" data-l="Membership" title="${esc(c.groups.join(', ') + ' · ' + c.options.join(', '))}"><div class="nm" style="font-weight:500">${esc(c.groups.join(', ') || '—')}<small>${esc(c.options.join(', '))}</small></div></td>
     <td class="wide" data-l="Last visit">${c.lastVisit ? fmtNum(c.lastVisit) : '<span class="muted">—</span>'}</td>
     <td class="num" data-l="Days away">${c.status === 'away' ? c.days : '<span class="muted">—</span>'}</td>
@@ -481,7 +483,7 @@ const blankFilters = () => ({ q: '', group: '', cls: '', status: '', fu: '' });
 function filtered(rep) {
   const f = S.filters, q = f.q.toLowerCase().trim();
   return rep.clients.filter(c =>
-    (!q || [c.name, c.id, c.email, c.phone, c.groups.join(' '), c.options.join(' ')].join(' ').toLowerCase().includes(q)) &&
+    (!q || [c.name, dn(c), c.id, c.email, c.phone, c.groups.join(' '), c.options.join(' ')].join(' ').toLowerCase().includes(q)) &&
     (!f.group || KINDS.m.keys(c).includes(f.group)) &&
     (!f.cls || KINDS.c.keys(c).includes(f.cls)) &&
     (!f.status || c.status === f.status) &&
@@ -523,8 +525,8 @@ function openClient(k) {
   const dd = (l, v) => `<dt>${l}</dt><dd>${v || '<span class="muted">—</span>'}</dd>`;
   $('#drawerIn').innerHTML = `<div class="d-head">
       <button class="close" onclick="closeClient()" aria-label="Close">×</button>
-      <div class="avatar">${esc(initials(c.name))}</div>
-      <h2>${esc(c.name)}</h2>
+      <div class="avatar">${esc(initials(dn(c)))}</div>
+      <h2>${esc(dn(c))}</h2>
       <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${statusPill(c)} ${repeatTag(c)} ${c.id ? `<span class="small" style="color:#AEB8CC">Member #${esc(c.id)}</span>` : ''}</div>
       <div class="d-acts">
         ${tel ? `<a class="btn sm" href="tel:${esc(tel)}">${ICON.phone} Call</a><a class="btn sm" href="sms:${esc(tel)}">${ICON.sms} Text</a>` : ''}
@@ -558,13 +560,13 @@ function openClient(k) {
 function closeClient() { $('#drawer').classList.remove('on'); $('#scrim').classList.remove('on'); $('#drawer').setAttribute('aria-hidden', 'true'); }
 let nt;
 function saveNote(k, v) { clearTimeout(nt); nt = setTimeout(() => { const c = findClient(k); if (c) setFu(c, { note: v }); }, 400); }
-function copyText(t) { navigator.clipboard.writeText(t).then(() => toast('Copied ' + t)); }
+function copyText(t) { copyToClipboard(t).then(() => toast('Copied ' + t), () => showCopyBox(t)); }
 
 /* ---------- export ---------- */
 function exportRows(list, label) {
   const rep = current();
   const head = ['Member ID', 'Name', 'Membership Group(s)', 'Pricing Option(s)', 'Member From', 'Member To', 'Auto Renewing', 'Last Visit', 'Days Since Last Visit', 'Visits (12 months)', 'Last Class Type', 'Last Visit Type', 'Last Pricing Option Used', 'Pricing Option Expiry', 'Phone', 'Email', 'Status', 'Weeks Flagged In A Row', 'SMS Sent', 'Email Sent', 'Called', 'Outcome', 'Follow-up Notes'];
-  const rows = sortList(list).map(c => [c.id, c.name, c.groups.join('; '), c.options.join('; '), fmtNum(c.from), fmtNum(c.to), c.auto ? 'Yes' : 'No', fmtNum(c.lastVisit), c.days ?? '', c.visits, c.cat, c.vtype, c.lastOpt, fmtNum(c.expiry), c.phone, c.email, STATUS[c.status].label, c.streak, ...['sms', 'email', 'call'].map(ch => fu(c)[ch] ? new Date(fu(c)[ch]).toLocaleDateString('en-AU') : ''), fu(c).outcome || '', fu(c).note || '']);
+  const rows = sortList(list).map(c => [c.id, dn(c), c.groups.join('; '), c.options.join('; '), fmtNum(c.from), fmtNum(c.to), c.auto ? 'Yes' : 'No', fmtNum(c.lastVisit), c.days ?? '', c.visits, c.cat, c.vtype, c.lastOpt, fmtNum(c.expiry), c.phone, c.email, STATUS[c.status].label, c.streak, ...['sms', 'email', 'call'].map(ch => fu(c)[ch] ? new Date(fu(c)[ch]).toLocaleDateString('en-AU') : ''), fu(c).outcome || '', fu(c).note || '']);
   const ws = XLSX.utils.aoa_to_sheet([head, ...rows]);
   ws['!cols'] = head.map(h => ({ wch: Math.max(12, h.length + 2) }));
   const wb = XLSX.utils.book_new();

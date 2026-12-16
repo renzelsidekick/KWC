@@ -172,7 +172,7 @@ function syncCard() {
 function copyShareLink() {
   const c = conn(); if (!c) return;
   const url = location.origin + location.pathname + '#connect=' + encodeURIComponent(c.api);
-  navigator.clipboard.writeText(url).then(() => toast('Share link copied. Send it with the username and passcode.'), () => prompt('Copy this link', url));
+  copyToClipboard(url).then(() => toast('Share link copied. Send it with the username and passcode.'), () => showCopyBox(url));
 }
 function connectForm(big) {
   const link = knownLink();

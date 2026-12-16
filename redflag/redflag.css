@@ -331,3 +331,7 @@ body.is-full .top{position:sticky}
   .fu-row{grid-template-columns:1fr;gap:8px}
 }
 @media (max-width:860px){.icon-btn{display:none}}
+#copyBox{position:fixed;inset:0;background:rgba(20,28,48,.45);display:none;place-items:center;z-index:90;padding:16px}
+#copyBox.on{display:grid}
+#copyBox .cb-in{background:#fff;border-radius:18px;padding:22px;max-width:520px;width:100%;box-shadow:0 30px 80px -20px rgba(0,0,0,.4)}
+#copyBox h3{font-size:20px;margin-bottom:6px}
