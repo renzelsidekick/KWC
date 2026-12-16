@@ -254,10 +254,7 @@ function render() {
 
   <div class="card mt">
     <div class="card-h"><h3>By reason</h3><span class="muted small">Click a reason to filter · <a href="#" onclick="openReasons();return false">Add or edit reasons</a></span></div>
-    <div class="bars">${allReasons(day).map(r => {
-      const n = day.filter(e => e.reason === r).length, mx = Math.max(1, ...allReasons(day).map(x => day.filter(e => e.reason === x).length));
-      return `<a class="bar" data-r="${esc(r)}" onclick="setReason(this.dataset.r)" style="${S.reason === r ? 'background:var(--mist)' : ''}"><span class="n">${esc(r)}</span><span class="track"><span class="fill" style="width:${n / mx * 100}%"></span></span><span class="val"><b>${n}</b></span></a>`;
-    }).join('')}</div>
+    ${reasonChips(day)}
   </div>
 
   <div class="page-h"><div><h2>Contacts</h2><div class="sub">${list.length} shown${S.status || S.reason || S.by || S.q ? ' · filtered' : ''}</div></div>
@@ -359,6 +356,16 @@ function delEntry(id) {
 }
 
 /* ---------- reasons: add, rename, reorder, delete ---------- */
+function reasonChips(day) {
+  const rows = allReasons(day).map(r => ({ r, n: day.filter(e => e.reason === r).length })).sort((a, b) => b.n - a.n);
+  const used = rows.filter(x => x.n || x.r === S.reason), zero = rows.length - used.length;
+  const mx = Math.max(1, ...rows.map(x => x.n));
+  const show = S.allReasons ? rows : used;
+  return `<div class="rchips">${show.map(({ r, n }) => `<a class="rchip ${S.reason === r ? 'on' : ''} ${n ? '' : 'zero'}" data-r="${esc(r)}" onclick="setReason(this.dataset.r)" title="${esc(r)}: ${n}">
+      <span class="rn">${esc(r)}</span><b>${n}</b><i style="width:${n / mx * 100}%"></i></a>`).join('')}
+    ${!used.length && !S.allReasons ? '<span class="muted small">No contacts on this day yet.</span>' : ''}
+    ${zero ? `<button class="rmore" onclick="S.allReasons=!S.allReasons;render()">${S.allReasons ? 'Hide reasons with 0' : `+ ${zero} with 0`}</button>` : ''}</div>`;
+}
 const allReasons = list => [...new Set([...reasons(), ...list.map(e => e.reason).filter(Boolean)])];
 let reasonsFrom = null;    // contact being edited when "Add or edit" was clicked from the form
 function openReasons() {

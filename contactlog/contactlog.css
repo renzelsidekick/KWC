@@ -89,3 +89,16 @@ tbody tr.empty-row:hover{background:transparent}
 .rmove .btn:disabled{opacity:.25;cursor:default}
 .radd{display:flex;gap:8px;margin-top:18px;padding-top:18px;border-top:1px solid var(--mist)}
 .radd .input{flex:1;border-radius:12px}
+
+/* ---------- compact "By reason" chips ---------- */
+.rchips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.rchip{position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:7px 12px 9px;font-size:13px;cursor:pointer;text-decoration:none;max-width:280px;transition:.12s;background:#fff}
+.rchip:hover{border-color:var(--navy-3)}
+.rchip .rn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.rchip b{font-variant-numeric:tabular-nums;font-weight:700}
+.rchip i{position:absolute;left:0;bottom:0;height:3px;background:var(--navy)}
+.rchip.zero{color:var(--muted)}
+.rchip.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.rchip.on i{background:#fff}
+.rmore{border:0;background:transparent;color:var(--muted);font-size:12.5px;font-weight:500;padding:6px 8px;border-radius:8px}
+.rmore:hover{background:var(--mist-2);color:var(--navy)}
