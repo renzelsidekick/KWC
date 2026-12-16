@@ -494,9 +494,11 @@ function openKbModal(id) {
 async function saveKb() {
   const title = $('mTitle').value.trim(); if (!title) return toast('Add a title');
   const id = $('mId').value || uid();
+  const row = { id, title, category: $('mCat').value.trim() || 'Other', link: $('mLink').value.trim(), body: $('mBody').value, pinned: $('mPin').checked };
   closeModal();
-  await Store.upsert('kb', { id, title, category: $('mCat').value.trim() || 'Other', link: $('mLink').value.trim(), body: $('mBody').value, pinned: $('mPin').checked });
-  toast('Article saved'); go('#/kb/' + encodeURIComponent(id));
+  const saving = Store.upsert('kb', row);   // shows on screen straight away
+  go('#/kb/' + encodeURIComponent(id));
+  await saving; toast('Article saved');
 }
 
 /* ================= SOPs ================= */
@@ -612,9 +614,11 @@ async function saveSop() {
   const title = $('mTitle').value.trim(); if (!title) return toast('Add a title');
   const id = $('mId').value || uid();
   const steps = $('mSteps').value.split('\n').map(x => x.trim()).filter(Boolean).join('\n');
+  const row = { id, title, category: $('mCat').value.trim() || 'Admin', loom: $('mLoom').value.trim(), steps, notes: $('mNotes').value, pinned: $('mPin').checked };
   closeModal();
-  await Store.upsert('sops', { id, title, category: $('mCat').value.trim() || 'Admin', loom: $('mLoom').value.trim(), steps, notes: $('mNotes').value, pinned: $('mPin').checked });
-  toast('SOP saved'); go('#/sops/' + encodeURIComponent(id));
+  const saving = Store.upsert('sops', row);   // shows on screen straight away
+  go('#/sops/' + encodeURIComponent(id));
+  await saving; toast('SOP saved');
 }
 function openReplyModal(sopId, id) {
   const r = id ? DB.replies.find(x => x.id === id) : { title: '', channel: 'SMS', body: '' };
@@ -783,10 +787,13 @@ async function saveAcc() {
   const platform = $('mPlat').value.trim(); if (!platform) return toast('Add a platform name');
   const id = $('mId').value, pw = $('mPw').value, nid = id || uid();
   const prev = id ? accById(id) : {};
+  // read every field before the form closes (closing it removes the inputs)
+  const row = { id: nid, platform, url: $('mUrl').value.trim(), username: $('mUser').value.trim(),
+    password: id && !pw ? '__KEEP__' : pw, status: $('mStatus').value, notes: $('mNotes').value.trim(), verified: !!prev.verified };
   closeModal();
-  await Store.upsert('accounts', { id: nid, platform, url: $('mUrl').value.trim(), username: $('mUser').value.trim(),
-    password: id && !pw ? '__KEEP__' : pw, status: $('mStatus').value, notes: $('mNotes').value.trim(), verified: !!prev.verified });
-  toast('Account saved'); go('#/accounts/' + encodeURIComponent(nid));
+  const saving = Store.upsert('accounts', row);   // shows on screen straight away
+  go('#/accounts/' + encodeURIComponent(nid));
+  await saving; toast('Account saved');
 }
 async function delAcc(id) {
   const a = accById(id);
