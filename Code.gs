@@ -13,6 +13,12 @@
  *        Execute as: Me    ·    Who has access: Anyone
  *  5. Copy the /exec URL into KWC Hub → Settings.
  *
+ * Optional, for sharing the red flag report:
+ *   REDFLAG_USER = the username people log in with (e.g. KWC)
+ *   REDFLAG_PIN  = their passcode
+ * That login opens ONLY the red flag report: it can read the Red Flag tabs
+ * and tick follow-ups, and nothing else in KWC Hub.
+ *
  * Tabs are created automatically the first time they're used.
  */
 
@@ -28,9 +34,12 @@ const TABLES = {
   attendance: ['id', 'date', 'classTime', 'className', 'instructor', 'client', 'membership', 'status', 'cancelledAt', 'notes', 'feeId', 'updated'],
   contacts: ['id', 'date', 'at', 'client', 'by', 'reason', 'status', 'notes', 'created', 'updated'],
   contactreasons: ['id', 'name', 'order', 'updated'],
+  rfweeks: ['id', 'weekStart', 'weekEnd', 'file', 'importedAt', 'total', 'groups', 'clients', 'updated'],
+  rfclients: ['id', 'weekStart', 'memberId', 'name', 'groups', 'options', 'from', 'to', 'auto', 'lastVisit', 'visits', 'cat', 'vtype', 'lastOpt', 'expiry', 'phone', 'email', 'notes', 'updated'],
+  rffollow: ['id', 'weekStart', 'client', 'name', 'sms', 'email', 'call', 'done', 'outcome', 'note', 'updated'],
   visits: ['id', 'weekStart', 'weekEnd', 'client', 'clientId', 'paid', 'signedIn', 'noShows', 'cancelled', 'total', 'contacted', 'notes', 'file', 'imported', 'updated', 'dates'],
 };
-const TAB_NAMES = { kb: 'Knowledge', sops: 'SOPs', replies: 'Replies', accounts: 'Accounts', tasks: 'Tasks', logs: 'SOD EOD Log', fees: 'Fees', feerules: 'Fee Rules', attendance: 'Attendance', contacts: 'Contact Log', contactreasons: 'Contact Reasons', visits: 'Visit Report' };
+const TAB_NAMES = { kb: 'Knowledge', sops: 'SOPs', replies: 'Replies', accounts: 'Accounts', tasks: 'Tasks', logs: 'SOD EOD Log', fees: 'Fees', feerules: 'Fee Rules', attendance: 'Attendance', contacts: 'Contact Log', contactreasons: 'Contact Reasons', visits: 'Visit Report', rfweeks: 'Red Flag Weeks', rfclients: 'Red Flag Clients', rffollow: 'Red Flag Follow-ups' };
 const HIDDEN = { accounts: true, replies: true };
 
 /* ---------- entry points ---------- */
@@ -41,10 +50,14 @@ function doGet() {
 function doPost(e) {
   let req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'Bad request.' }); }
-  const pin = PropertiesService.getScriptProperties().getProperty('APP_PIN');
+  const props = PropertiesService.getScriptProperties();
+  const pin = props.getProperty('APP_PIN'), rfPin = props.getProperty('REDFLAG_PIN'), rfUser = props.getProperty('REDFLAG_USER');
   if (!pin) return json_({ ok: false, error: 'APP_PIN is not set. In Apps Script: Project Settings → Script properties → add APP_PIN.' });
   try {
-    if (!checkPin_(String(req.pin || ''), pin)) return json_({ ok: false, error: 'Wrong PIN.' });
+    const role = checkPin_(String(req.pin || ''), pin, rfPin, rfUser, String(req.user || ''));
+    if (!role) return json_({ ok: false, error: 'Wrong PIN.' });
+    if (role === 'redflag' && !redflagAllowed_(req)) return json_({ ok: false, error: 'This passcode only opens the red flag report.' });
+    if (req.action === 'ping') return json_({ ok: true, data: { sheet: ss_().getName(), role: role } });
     return json_({ ok: true, data: handle_(req) });
   }
   catch (err) { return json_({ ok: false, error: err.message || String(err) }); }
@@ -66,13 +79,21 @@ function handle_(req) {
 }
 
 /* ---------- PIN check with a simple lock-out ---------- */
-function checkPin_(given, pin) {
+function checkPin_(given, pin, rfPin, rfUser, user) {
   const cache = CacheService.getScriptCache();
   const fails = Number(cache.get('pinFails') || 0);
   if (fails >= 10) throw new Error('Too many wrong PINs. Try again in 15 minutes.');
-  if (given === pin) return true;
+  if (given === pin) return 'full';
+  if (rfPin && given === rfPin && (!rfUser || user.trim().toLowerCase() === rfUser.trim().toLowerCase())) return 'redflag';
   cache.put('pinFails', String(fails + 1), 900);
-  return false;
+  return '';
+}
+/* the red flag login can read the Red Flag tabs and tick follow-ups, nothing else */
+const RF_TABLES = { rfweeks: true, rfclients: true, rffollow: true };
+function redflagAllowed_(req) {
+  if (req.action === 'ping') return true;
+  if (req.action === 'list') return RF_TABLES[req.table] === true;
+  return (req.action === 'upsert' || req.action === 'upsertMany') && req.table === 'rffollow';
 }
 
 /* ---------- sheet helpers ---------- */

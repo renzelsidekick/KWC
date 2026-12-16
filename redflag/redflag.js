@@ -144,6 +144,7 @@ function readSummary(rows) {
 }
 
 async function importFile(file) {
+  if (isViewer()) { toast('Only the KWC team can upload reports.'); return; }
   if (!window.XLSX) { toast('The Excel reader is still loading. Try again in a moment.'); return; }
   try {
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false });
@@ -186,16 +187,20 @@ async function importFile(file) {
       });
     });
     if (!clients.length) { toast('That file has no client rows.'); return; }
-    const existed = !!S.reports[week.start];
+    const existed = !!S.reports[week.start], oldClients = existed ? S.reports[week.start].clients : [];
     Object.values(S.reports).forEach(r => delete r._e);
     S.reports[week.start] = { week, file: file.name, importedAt: new Date().toISOString(), clients, groups: sum.groups, total: sum.total };
     const keys = Object.keys(S.reports).sort();
     while (keys.length > MAX_WEEKS) delete S.reports[keys.shift()];
     if (!writeJSON(RKEY, S.reports)) return;
+    syncWeek(S.reports[week.start], oldClients);
     S.week = week.start;
     toast((existed ? 'Replaced ' : 'Loaded ') + plural(clients.length, 'client') + ' for ' + weekLabel(week) + (guessed ? ' (week guessed from the date, check it)' : ''));
     location.hash = '#/overview';
-    render();
+    applyRole();
+render();
+renderSync();
+pullSheet();
   } catch (e) {
     console.error(e);
     toast('Could not read that file: ' + e.message);
@@ -230,6 +235,7 @@ function setFu(c, patch) {
   const w = S.follow[S.week] = S.follow[S.week] || {};
   w[c.key] = Object.assign({}, w[c.key], patch, { at: new Date().toISOString() });
   writeJSON(FKEY, S.follow);
+  syncFollow(S.week, c);
 }
 
 const KINDS = {
@@ -279,7 +285,10 @@ function render() {
   renderWeekSel();
   const rep = current();
   const main = $('#main');
-  if (!rep && r !== 'history') { main.innerHTML = emptyView(); return; }
+  const locked = !conn() && !!localStorage.getItem(LINK);
+  document.body.classList.toggle('locked', locked);
+  if (locked) { main.innerHTML = loginView(); return; }
+  if (!rep && (r !== 'history' || isViewer())) { main.innerHTML = isViewer() ? viewerWaiting() : emptyView(); return; }
   if (rep) enrich(rep);
   if (r === 'memberships' || r === 'classes') {
     const kind = r === 'memberships' ? 'm' : 'c';
@@ -301,6 +310,10 @@ function renderWeekSel() {
 }
 
 /* ---------- views ---------- */
+function viewerWaiting() {
+  return `<div class="empty"><div class="card login"><h2>${Sync.state === 'ok' ? 'No report yet' : Sync.state === 'error' ? 'Can’t reach the report' : 'Loading the report…'}</h2>
+    <p class="muted">${Sync.state === 'ok' ? 'The KWC team hasn’t uploaded a red flag report yet. Check back on Monday.' : Sync.state === 'error' ? esc(Sync.err) + '. <a href="javascript:pullSheet()">Try again</a>' : ''}</p></div></div>`;
+}
 function emptyView() {
   return `<div class="empty">
     <label class="drop-zone">
@@ -309,7 +322,9 @@ function emptyView() {
       <div class="muted">Choose or drop the <b>KWC Zero Sessions Red Flag</b> Excel file. The dashboard builds itself from it.</div>
       <input type="file" class="hide" accept=".xlsx,.xls,.csv" onchange="importFile(this.files[0]);this.value=''">
     </label>
-    <div class="privacy">${ICON.lock}<div><b>Client details stay on this computer.</b> The file is read inside your browser and saved only in this browser. Nothing is uploaded to GitHub or anywhere else, and the website itself holds no client data.</div></div>
+    ${conn() ? `<div class="privacy">${ICON.lock}<div>${Sync.state === 'error' ? `<b>Can't reach the Google Sheet:</b> ${esc(Sync.err)}. <a href="javascript:pullSheet()">Try again</a>` : Sync.state === 'ok' ? '<b>Connected to the KWC Google Sheet.</b> No reports there yet. Upload this week’s file and everyone with access will see it.' : '<b>Loading the reports from the KWC Google Sheet…</b>'}</div></div>`
+    : `<div class="privacy">${ICON.lock}<div><b>Using this on another device, or was the report shared with you?</b> Connect to the KWC Google Sheet with the link and passcode you were given.${connectForm()}</div></div>
+    <p class="small muted">The Excel is read inside your browser. Client details are never put on GitHub. Until you connect, they are saved in this browser only.</p>`}
   </div>`;
 }
 
@@ -524,6 +539,7 @@ function openClient(k) {
         <div class="small muted" style="margin-top:8px">${c.streak > 1 ? `Flagged ${c.streak} weeks in a row.` : c.isNew ? 'New to the list this week.' : 'Upload each Monday to build up the history.'}</div>
       </div>
     </div>`;
+  $('#drawer').dataset.key = k;
   $('#drawer').classList.add('on'); $('#scrim').classList.add('on');
   $('#drawer').setAttribute('aria-hidden', 'false');
 }
@@ -552,33 +568,28 @@ function historyView() {
   if (!ws.length) return emptyView();
   const asc = ws.slice(0, 12).reverse(), max = Math.max(1, ...asc.map(w => S.reports[w].clients.length));
   const rep = current();
-  return hero(enrich(rep), 'History', `Every Monday upload is kept in this browser (up to ${MAX_WEEKS} weeks), so you can compare weeks and spot members who keep showing up.`) +
+  return hero(enrich(rep), 'History', `Every Monday upload is kept (up to ${MAX_WEEKS} weeks), so you can compare weeks and spot members who keep showing up.`) +
   `<div class="lift grid g-side">
     <div class="card"><div class="card-h"><h3>Zero-session members by week</h3></div>
       <div class="spark">${asc.map(w => { const r = S.reports[w], n = r.clients.length; return `<div data-tip="<b>${n}</b> on ${esc(weekLabel(r.week))}${r.total ? `<br>${pct(n, r.total)}% of ${r.total} active` : ''}"><b>${n}</b><i style="height:0" data-h="${n / max * 110}px"></i><span>${fmt(w, { noYear: true })}</span></div>`; }).join('')}</div></div>
-    <div class="card"><h3>Your data</h3>
-      <p class="muted small">Reports and follow-up notes are saved in <b>this browser on this computer</b>. They are not on GitHub and not shared with anyone. Clearing your browser data or using another computer means uploading again.</p>
-      <button class="btn" onclick="clearAll()">Delete all saved reports</button></div>
+    ${syncCard()}
   </div>
   <div class="card mt"><div class="hist-row lbl" style="border:0"><span>Week</span><span>Zero sessions</span><span>Still no visit</span><span>Came back</span><span>None in 12m</span><span></span></div>
   ${ws.map(w => { const r = enrich(S.reports[w]), ct = counts(r.clients); return `<div class="hist-row">
     <span><a href="#/overview" onclick="S.week='${w}'"><b>${esc(weekLabel(r.week))}</b></a><br><span class="small muted">${esc(r.file)}</span></span>
     <span><b>${r.clients.length}</b>${r.total ? ` <span class="muted small">of ${r.total}</span>` : ''}</span><span>${ct.away}</span><span>${ct.back}</span><span>${ct.none}</span>
-    <span><button class="btn sm ghost" onclick="delWeek('${w}')">Delete</button></span></div>`; }).join('')}</div>`;
+    <span>${isViewer() ? '' : `<button class="btn sm ghost" onclick="delWeek('${w}')">Delete</button>`}</span></div>`; }).join('')}</div>`;
 }
 function delWeek(w) {
-  if (!confirm('Delete the report for ' + weekLabel(S.reports[w].week) + ' from this browser?')) return;
+  if (isViewer()) return;
+  if (!confirm('Delete the report for ' + weekLabel(S.reports[w].week) + (conn() ? ' for everyone? It is removed from the Google Sheet too.' : ' from this browser?'))) return;
+  syncDeleteWeek(w, S.reports[w].clients, S.follow[w]);
   delete S.reports[w]; delete S.follow[w];
   writeJSON(RKEY, S.reports); writeJSON(FKEY, S.follow);
   Object.values(S.reports).forEach(r => delete r._e);
   S.reports = readJSON(RKEY, {});
   if (S.week === w) S.week = null;
   render();
-}
-function clearAll() {
-  if (!confirm('Delete every saved report and follow-up note from this browser?')) return;
-  localStorage.removeItem(RKEY); localStorage.removeItem(FKEY);
-  S.reports = {}; S.follow = {}; S.week = null; location.hash = '#/overview'; render();
 }
 
 /* ---------- events ---------- */
@@ -602,3 +613,5 @@ document.addEventListener('mousemove', e => {
   tip.style.top = (e.clientY + 16 + h > innerHeight ? e.clientY - h - 12 : e.clientY + 16) + 'px';
 });
 render();
+renderSync();
+pullSheet();

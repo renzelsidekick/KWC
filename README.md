@@ -85,7 +85,16 @@ Open **https://renzelsidekick.github.io/KWC/redflag/** (or **Red flags** in the 
 4. Every client has a **Copy SMS** button beside their name. It copies a message already filled in with their details from the Excel (first name, last visit date, last class, how long they've been away, pricing option), ready to paste into Mindbody messenger, and marks them as SMS sent.
 5. **Follow-ups** shows who still needs contacting. Mark each client as **SMS sent**, **Email sent** or **Called** and record the outcome. Open a client for the email version.
 
-The Excel is read inside your browser. Client details are saved only in that browser on that computer, never in this repo. Don't upload the Excel files to GitHub.
+### Sync across devices and share the report
+
+Reports, contacted ticks and notes save to your KWC Google Sheet (tabs **Red Flag Weeks**, **Red Flag Clients**, **Red Flag Follow-ups**), so every browser shows the same thing.
+
+1. In Apps Script, paste the new `Code.gs` and deploy a **New version** (Deploy → Manage deployments → ✏️ Edit → Version: New version).
+2. Project Settings → Script properties → add `REDFLAG_USER` (the username) and `REDFLAG_PIN` (the passcode) for the people you share with.
+3. Open the red flag page in a browser where KWC Hub is connected. It uses that connection and copies the weeks saved in this browser to the Sheet. On another device: **History → Sync & sharing**, paste the Sheet link and your Hub PIN.
+4. To share: **History → Copy share link**, and send the link with the username and passcode. That login sees only the red flag report and can tick follow-ups. It can't upload, delete or open anything else in KWC Hub.
+
+The Excel is read inside your browser. Client details go to your Google Sheet, never to this repo. Don't upload the Excel files to GitHub, and never write the passcode in this repo.
 
 ## Contact log
 

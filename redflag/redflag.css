@@ -269,3 +269,23 @@ textarea.msg{font-size:13.5px;line-height:1.5}
 .copy-sms.sent{background:var(--ok-s);border-color:var(--ok-s);color:var(--ok)}
 .tip{white-space:pre-wrap;max-width:340px}
 th,td{padding-left:11px;padding-right:11px}
+
+/* ---------- sync ---------- */
+.sync-pill{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:#C9D1E0;white-space:nowrap;cursor:default}
+.sync-pill i{width:8px;height:8px;border-radius:50%;background:#8A97B1}
+.sync-pill.ok i{background:#5FBF8F}
+.sync-pill.saving i,.sync-pill.loading i{background:#E0B44C;animation:pulse 1s infinite}
+.sync-pill.error i{background:#E06C6C}
+@keyframes pulse{50%{opacity:.35}}
+.connect{display:grid;gap:8px;margin-top:12px}
+.connect .input{width:100%}
+.connect .btn{justify-self:start}
+@media (max-width:1180px){.sync-pill{display:none}}
+body.viewer .viewer-hide{display:none!important}
+.share{margin-top:18px;padding-top:16px;border-top:1px solid var(--mist)}
+.login{max-width:420px;margin:0 auto;text-align:left;padding:32px}
+.login h2{text-align:center;font-size:28px}
+.login>p{text-align:center;margin:6px 0 4px}
+.login .mark{background:var(--navy);color:#fff}
+.connect.big .btn{justify-self:stretch;justify-content:center;padding:11px}
+body.locked .tabs,body.locked .top-act{display:none!important}
