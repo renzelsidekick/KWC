@@ -1,5 +1,5 @@
-/* ================= NO-SHOW & LATE CANCEL FEES · weekly =================
-   Worked once a week (Tue/Wed) for the previous Mon–Sun:
+/* ================= NO-SHOW & LATE CANCEL FEES · daily =================
+   Worked each day for the day before (one day shown at a time):
    1. Import the Mindbody "Cancellations" report (Excel, .xls/.xlsx).
    2. Import Mindbody's No Show / Late Cancel Fees list as a screenshot.
    FINAL LIST = everyone who cancelled inside the notice window (or after
@@ -40,7 +40,7 @@ function feeMsgText(x) {
 function copyFeeMsg(id, btn) { const x = DB.fees.find(r => r.id === id); if (x) copyText(feeMsgText(x), 'Message', btn); }
 
 function openFeeModal(id) {
-  const x = DB.fees.find(r => r.id === id) || { classDate: today(), status: 'To charge', type: 'Late cancel' };
+  const x = DB.fees.find(r => r.id === id) || { classDate: fState().from, status: 'To charge', type: 'Late cancel' };
   openModal(`${modalHead(x.id ? 'Edit entry' : 'Add entry')}<input type="hidden" id="feId" value="${esc(x.id || '')}">
     <div class="f2">
       <div class="field"><label>Client</label><input class="input" id="feClient" value="${esc(x.client || '')}"></div>
@@ -116,7 +116,8 @@ const addSrc = (x, s) => hasSrc(x, s) ? x.source : (x.source ? x.source + '+' + 
 const findFee = r => DB.fees.find(x => nm(x.client) === nm(r.client) && x.classDate === r.classDate && (!x.classTime || !r.classTime || x.classTime === r.classTime));
 const longDT = (d, t) => d ? parseYmd(d).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + (t ? ', ' + ampm(t) : '') : '';
 function fState() {
-  if (!UI.fee || !UI.fee.from) { const lw = weekRange(addDays(today(), -7)); UI.fee = { from: lw[0], to: lw[1], view: 'charge', tab: 'list' }; }
+  if (!UI.fee || !UI.fee.from) { const d = addDays(today(), -1); UI.fee = { from: d, to: d, view: 'charge', tab: 'list' }; }
+  if (UI.fee.to !== UI.fee.from) UI.fee.to = UI.fee.from;   // daily view: one day at a time
   return UI.fee;
 }
 
@@ -174,20 +175,21 @@ function renderFees() {
   const nCx = rows.filter(r => hasSrc(r, 'cancellations')).length, nList = rows.filter(r => hasSrc(r, 'list')).length;
   const total = toCharge.reduce((s, r) => s + num(r.i.amount), 0);
   const shown = F.view === 'charge' ? toCharge : F.view === 'charged' ? charged : F.view === 'waived' ? waived : final;
-  const isLast = F.from === weekRange(addDays(today(), -7))[0], isThis = F.from === weekRange(today())[0];
+  const isYday = F.from === addDays(today(), -1), isToday = F.from === today();
 
   $('main').innerHTML = `<div class="inner wide">
     ${modeBanner()}
     <div class="hero maroon">
       <div class="row between" style="align-items:flex-start">
-        <div><div class="eyebrow">${esc(cfg.studio)} · Weekly fees</div>
+        <div><div class="eyebrow">${esc(cfg.studio)} · Daily fees</div>
           <h1>No-show &amp; <em>late cancel</em></h1>
-          <div class="sub">Clients must cancel at least ${H} hours before class. Work this each Tuesday or Wednesday for the week before.</div></div>
+          <div class="sub">Clients must cancel at least ${H} hours before class. Work it each day for the day before.</div></div>
         <div class="row" style="gap:6px">
-          <button class="btn sm" onclick="feeWeek(-1)" title="Previous week">${I.left}</button>
-          <div style="min-width:210px;text-align:center"><b>${esc(shortDate(F.from))} – ${esc(shortDate(F.to))}</b><div class="small" style="opacity:.75">${isLast ? 'Last week' : isThis ? 'This week' : 'Week of ' + esc(longDate(F.from))}</div></div>
-          <button class="btn sm" onclick="feeWeek(1)" title="Next week">${I.right}</button>
-          ${isLast ? '' : `<button class="btn sm" onclick="UI.fee=null;renderFees()">Last week</button>`}
+          <button class="btn sm" onclick="feeWeek(-1)" title="Previous day">${I.left}</button>
+          <div style="min-width:210px;text-align:center"><b>${esc(parseYmd(F.from).toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'short' }))}</b><div class="small" style="opacity:.75">${isYday ? 'Yesterday' : isToday ? 'Today' : esc(F.from.slice(0, 4))}</div></div>
+          <button class="btn sm" onclick="feeWeek(1)" title="Next day">${I.right}</button>
+          <input type="date" class="input" style="width:auto;background:rgba(255,255,255,.95);color:var(--ink)" value="${F.from}" onchange="if(this.value){UI.fee.from=UI.fee.to=this.value;renderFees()}">
+          ${isYday ? '' : `<button class="btn sm" onclick="UI.fee.from=UI.fee.to=addDays(today(),-1);renderFees()">Yesterday</button>`}
         </div>
       </div>
       <div class="stats">
@@ -199,12 +201,13 @@ function renderFees() {
       </div>
     </div>
 
+    ${feeUndatedHtml()}
     ${feeAttBanner(F)}
     <div class="grid g2 mb">
-      <div class="card"><div class="row between"><h3>${I.down2} 1 · Cancellations report</h3>${nCx ? `<span class="pill ok">${nCx} this week</span>` : ''}</div>
-        <div class="small muted" style="margin:6px 0 12px">Mindbody → Reports → <b>Cancellations</b> for the week, then <b>Excel</b>. Choose the .xls file here. Anyone who cancelled less than ${H} hours before class, or after it started, goes on the final list.</div>
+      <div class="card"><div class="row between"><h3>${I.down2} 1 · Cancellations report</h3>${nCx ? `<span class="pill ok">${nCx} this day</span>` : ''}</div>
+        <div class="small muted" style="margin:6px 0 12px">Mindbody → Reports → <b>Cancellations</b> for the day (or several days), then <b>Excel</b>. Choose the .xls file here. Anyone who cancelled less than ${H} hours before class, or after it started, goes on the final list.</div>
         <label class="btn primary block">${I.up || I.down2} Import Cancellations (Excel)<input type="file" class="hide" accept=".xls,.xlsx" onchange="importCancellations(this)"></label></div>
-      <div class="card"><div class="row between"><h3>${I.down2} 2 · No-show / late-cancel fee list</h3>${nList ? `<span class="pill ok">${nList} this week</span>` : ''}</div>
+      <div class="card"><div class="row between"><h3>${I.down2} 2 · No-show / late-cancel fee list</h3>${nList ? `<span class="pill ok">${nList} this day</span>` : ''}</div>
         <div class="small muted" style="margin:6px 0 12px">Mindbody → Settings → Clients → <b>No Show / Late Cancel Fees</b>. Put the names (and class date, time, fee type, fee) in your Excel sheet, then import it here. Everyone on it goes on the final list.</div>
         <label class="btn primary block">${I.up || I.down2} Import fee list (Excel)<input type="file" class="hide" accept=".xlsx,.xls,.csv" onchange="importFeeListXlsx(this)"></label>
         <div class="small" style="margin-top:6px;text-align:right"><a href="#" onclick="openScreenImport();return false">Use a screenshot instead</a></div></div>
@@ -220,14 +223,14 @@ function renderFees() {
           <button class="btn sm" onclick="copyFinal(this)">${I.copy} Copy final list</button>
           <button class="btn sm" onclick="exportFeesCsv()">${I.down2} Excel</button>
           <button class="btn sm" onclick="openFeeSettings()">${I.edit} Settings</button>
-          ${rows.length ? `<button class="btn sm danger" onclick="clearFeeWeek()">${I.trash} Clear week</button>` : ''}
+          ${rows.length ? `<button class="btn sm danger" onclick="clearFeeWeek()">${I.trash} Clear day</button>` : ''}
         </div>
       </div>
       ${F.tab === 'inv' ? invoicesHtml(toCharge) : `
       <div class="row between" style="margin:14px 0 6px;gap:8px"><div class="chips">${[['charge', 'To charge · ' + toCharge.length], ['charged', 'Charged · ' + charged.length], ['waived', 'Not charging · ' + waived.length], ['all', 'All · ' + final.length]].map(([k, l]) => `<button class="chip ${F.view === k ? 'active' : ''}" onclick="UI.fee.view='${k}';renderFees()">${l}</button>`).join('')}</div>
         ${charged.length ? `<button class="btn sm" onclick="logChargedToTask()" title="Adds each charged client to the notes of today's Late cancel / no-show fees task">${I.tasks} Add ${charged.length} charged to today's SOD / EOD task</button>` : ''}</div>
       ${shown.length ? `<div class="tablewrap"><table class="resp" style="min-width:1320px"><thead><tr><th>Class</th><th>Client</th><th>Cancelled</th><th>What happened</th><th>On list</th><th>Membership</th><th>Fee</th><th style="min-width:150px">Notes</th><th style="text-align:center">Invoice</th><th style="text-align:center">Charged</th><th></th></tr></thead><tbody>${shown.map(feeRow).join('')}</tbody></table></div>`
-        : `<div class="empty">${rows.length ? 'Nothing here.' : 'No imports for this week yet. Start with the Cancellations report, then the fee list screenshot.'}</div>`}
+        : `<div class="empty">${rows.length ? 'Nothing here.' : 'Nothing for this day yet. Import the Cancellations report and the fee list Excel, or pick another day.'}</div>`}
       ${otherMem.length ? `<details class="raw" style="margin-top:14px"><summary>Not charged: other memberships · ${otherMem.length}</summary>
         <div class="small muted" style="margin:6px 0">Only ${esc(memRules().join(', '))} are charged. Change this in <a href="#" onclick="openFeeSettings();return false">Settings</a>.</div>
         <div class="tablewrap"><table class="resp" style="min-width:760px;margin-top:8px"><thead><tr><th>Class</th><th>Client</th><th>What happened</th><th>Membership</th></tr></thead><tbody>${otherMem.map(r => `<tr><td style="white-space:nowrap">${esc(longDT(r.classDate, r.classTime))}</td><td><b style="font-weight:600">${esc(r.client)}</b></td><td class="small">${esc(r.i.what)} · ${esc(r.i.notice)}</td><td class="small">${esc(r.i.mem)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
@@ -237,21 +240,35 @@ function renderFees() {
     ${pastWeeksHtml()}
   </div>`;
 }
-/* every week that has a final list, newest first, so past weeks stay one click away */
+/* every day that has a final list, newest first, so past days stay one click away */
 function pastWeeksHtml() {
-  const F = fState(), weeks = {};
-  DB.fees.forEach(x => { const i = feeInfo(x); if (!i.final) return; const w = weekRange(x.classDate)[0]; (weeks[w] = weeks[w] || []).push(Object.assign({ i }, x)); });
-  const keys = Object.keys(weeks).sort().reverse();
+  const F = fState(), days = {};
+  DB.fees.forEach(x => { const i = feeInfo(x); if (!i.final || !x.classDate) return; (days[x.classDate] = days[x.classDate] || []).push(Object.assign({ i }, x)); });
+  const keys = Object.keys(days).sort().reverse();
   if (!keys.length) return '';
-  return `<div class="card mt"><h3>${I.cal} Past weeks</h3>
-    <div class="small muted" style="margin-top:2px">Every week you've worked. Open one to see its final list and invoices again, or download it for Excel.</div>
-    <div class="tablewrap" style="margin-top:10px"><table class="resp" style="min-width:760px"><thead><tr><th>Week</th><th>On final list</th><th>Still to charge</th><th>Charged</th><th>Not charging</th><th>Invoices sent</th><th></th></tr></thead><tbody>
-    ${keys.map(w => { const l = weeks[w], to = l.filter(r => r.status !== 'Charged' && r.status !== 'Waived'), ch = l.filter(r => r.status === 'Charged');
-      return `<tr${w === F.from ? ' style="background:var(--soft)"' : ''}><td style="white-space:nowrap"><b>${esc(shortDate(w))} – ${esc(shortDate(addDays(w, 6)))}</b>${w === F.from ? ' <span class="pill">Showing</span>' : ''}</td>
+  const show = F.allDays ? keys : keys.slice(0, 14);
+  return `<div class="card mt"><h3>${I.cal} Past days</h3>
+    <div class="small muted" style="margin-top:2px">Every day with no-shows or late cancels. Open one to see its final list and invoices again, or download it for Excel.</div>
+    <div class="tablewrap" style="margin-top:10px"><table class="resp" style="min-width:760px"><thead><tr><th>Day</th><th>On final list</th><th>Still to charge</th><th>Charged</th><th>Not charging</th><th>Invoices sent</th><th></th></tr></thead><tbody>
+    ${show.map(d => { const l = days[d], to = l.filter(r => r.status !== 'Charged' && r.status !== 'Waived'), ch = l.filter(r => r.status === 'Charged');
+      return `<tr${d === F.from ? ' style="background:var(--soft)"' : ''}><td style="white-space:nowrap"><b>${esc(parseYmd(d).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))}</b>${d === F.from ? ' <span class="pill">Showing</span>' : ''}</td>
         <td>${l.length}</td><td>${to.length ? `<span class="pill warn">${to.length} · ${esc(money(to.reduce((s, r) => s + num(r.i.amount), 0)) || '$0')}</span>` : '<span class="pill ok">Done</span>'}</td>
         <td>${ch.length} · ${esc(money(ch.reduce((s, r) => s + num(r.i.amount), 0)) || '$0')}</td><td>${l.filter(r => r.status === 'Waived').length}</td><td>${l.filter(r => bool(r.invoiced)).length}/${l.filter(r => r.status !== 'Waived').length}</td>
-        <td style="white-space:nowrap;text-align:right"><button class="btn sm" onclick="UI.fee.from='${w}';UI.fee.to='${addDays(w, 6)}';renderFees();$('main').scrollTop=0">Open</button> <button class="btn sm" onclick="exportFeesCsv('${w}')">${I.down2} Excel</button></td></tr>`; }).join('')}
-    </tbody></table></div></div>`;
+        <td style="white-space:nowrap;text-align:right"><button class="btn sm" onclick="UI.fee.from=UI.fee.to='${d}';renderFees();$('main').scrollTop=0">Open</button> <button class="btn sm" onclick="exportFeesCsv('${d}')">${I.down2} Excel</button></td></tr>`; }).join('')}
+    </tbody></table></div>
+    ${keys.length > show.length ? `<button class="btn sm" style="margin-top:10px" onclick="UI.fee.allDays=true;renderFees()">Show all ${keys.length} days</button>` : ''}</div>`;
+}
+/* entries saved without a class date: shown at the top of every day until they get one */
+function feeUndatedHtml() {
+  const l = DB.fees.filter(x => !x.classDate);
+  if (!l.length) return '';
+  return `<div class="banner" style="border-left-color:var(--bad);background:var(--badSoft)">${I.info.replace('<svg', '<svg style="width:18px;flex:none;color:var(--bad)"')}<div style="flex:1">
+    <b>${l.length} entr${l.length === 1 ? 'y has' : 'ies have'} no class date</b>, so they can't show on a day: ${l.map(x => `<a href="#" onclick="openFeeModal('${jsq(x.id)}');return false">${esc(x.client || 'No name')}</a>`).join(', ')}. Click a name to add the date.</div></div>`;
+}
+function feeRangeTxt(items) {
+  const ds = [...new Set(items.map(r => r.classDate).filter(Boolean))].sort();
+  const f = d => parseYmd(d).toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long' });
+  return ds.length <= 1 ? f(ds[0] || fState().from) : `${shortDate(ds[0])} – ${shortDate(ds[ds.length - 1])}`;
 }
 function feeRow(r) {
   const i = r.i, id = jsq(r.id), [cd, ct] = String(r.cancelledAt || '').split(' ');
@@ -296,7 +313,7 @@ function feeTaskLine(f) {
 async function logChargedToTask() {
   const F = fState(), list = DB.fees.filter(x => x.classDate >= F.from && x.classDate <= F.to && x.status === 'Charged' && feeInfo(x).final)
     .sort((a, b) => String(a.classDate + a.classTime).localeCompare(b.classDate + b.classTime) || a.client.localeCompare(b.client));
-  if (!list.length) return toast('No charged fees in this week');
+  if (!list.length) return toast('No charged fees on this day');
   const t = today(), key = l => l.replace(/ · \$[\d.]+$/, '');
   let task = DB.tasks.find(x => x.date === t && /late.?cancel|no.?show/i.test(x.task || ''));
   const lines = String(task ? task.notes || '' : '').split('\n').filter(l => l.trim());
@@ -329,10 +346,10 @@ async function deleteFee(id) {
   if (!(await confirmBox('Delete this row?', `${x.client} · ${longDT(x.classDate, x.classTime)}`))) return;
   await Store.remove('fees', id); renderFees();
 }
-function feeWeek(n) { const F = fState(); F.from = addDays(F.from, 7 * n); F.to = addDays(F.to, 7 * n); renderFees(); }
+function feeWeek(n) { const F = fState(); F.from = F.to = addDays(F.from, n); renderFees(); }
 async function clearFeeWeek() {
   const F = fState(), ids = DB.fees.filter(x => x.classDate >= F.from && x.classDate <= F.to).map(x => x.id);
-  if (!(await confirmBox('Clear ' + ids.length + ' rows for this week?', 'Removes all imported rows, charged ticks and invoice ticks for ' + shortDate(F.from) + ' – ' + shortDate(F.to) + '.', 'Clear week'))) return;
+  if (!(await confirmBox('Clear ' + ids.length + ' rows for this day?', 'Removes all imported rows, charged ticks, invoice ticks and notes for ' + longDate(F.from) + '.', 'Clear day'))) return;
   for (const id of ids) await Store.remove('fees', id);
   renderFees();
 }
@@ -348,7 +365,7 @@ function invoiceText(items) {
     const [cd, ct] = String(r.cancelledAt || '').split(' ');
     return `${n + 1}. ${r.i.what.toUpperCase()}${r.className ? ' · ' + r.className : ''}\n   Class: ${longDT(r.classDate, r.classTime)}\n   ${cd ? 'Cancelled: ' + longDT(cd, ct) + ' (' + r.i.notice.replace(/^Only /, '') + ')' : 'Cancelled: not cancelled (did not attend)'}\n   Fee: ${money(r.i.amount) || '$0'}`;
   }).join('\n\n');
-  return `Subject: Late cancellation / no-show fee · ${shortDate(F.from)} – ${shortDate(F.to)}\n\nHi ${first},\n\nAs per our booking policy, classes need to be cancelled at least ${H} hours before the start time. A fee applies to late cancellations (less than ${H} hours' notice) and no-shows. The following ${items.length === 1 ? 'booking' : 'bookings'} between ${shortDate(F.from)} and ${shortDate(F.to)} ${items.length === 1 ? 'was' : 'were'} not cancelled in time:\n\n${lines}\n\nTotal: ${money(total) || '$0'}, charged to your account on file.\n\nEARLY CANCEL REMINDER: to avoid a fee, please cancel through the app or let us know at least ${H} hours before your class. This also frees up your spot for someone on the waitlist.\n\nIf you think something here isn't right, just reply to this email and we'll look into it.\n\nKind regards,\n${cfg.me || 'The team'}\n${cfg.studio}`;
+  return `Subject: Late cancellation / no-show fee · ${feeRangeTxt(items)}\n\nHi ${first},\n\nAs per our booking policy, classes need to be cancelled at least ${H} hours before the start time. A fee applies to late cancellations (less than ${H} hours' notice) and no-shows. The following ${items.length === 1 ? 'booking' : 'bookings'} on ${feeRangeTxt(items)} ${items.length === 1 ? 'was' : 'were'} not cancelled in time:\n\n${lines}\n\nTotal: ${money(total) || '$0'}, charged to your account on file.\n\nEARLY CANCEL REMINDER: to avoid a fee, please cancel through the app or let us know at least ${H} hours before your class. This also frees up your spot for someone on the waitlist.\n\nIf you think something here isn't right, just reply to this email and we'll look into it.\n\nKind regards,\n${cfg.me || 'The team'}\n${cfg.studio}`;
 }
 /* short text message version of the invoice */
 function invoiceSms(items) {
@@ -365,9 +382,9 @@ function invoiceSms(items) {
 }
 function invoicesHtml(toCharge) {
   const g = clientGroups(toCharge), keys = Object.keys(g);
-  if (!keys.length) return '<div class="empty" style="margin-top:14px">No invoices to send for this week.</div>';
+  if (!keys.length) return '<div class="empty" style="margin-top:14px">No invoices to send for this day.</div>';
   const F = fState(); F.invMode = F.invMode || {};
-  return `<div class="small muted" style="margin:12px 0">One invoice per client, with every class they missed or late-cancelled this week. Choose <b>Email</b> or <b>SMS</b>, copy it into Mindbody (or your email / phone), then tick <b>Sent</b>.</div>
+  return `<div class="small muted" style="margin:12px 0">One invoice per client, with every class they missed or late-cancelled on this day. Choose <b>Email</b> or <b>SMS</b>, copy it into Mindbody (or your email / phone), then tick <b>Sent</b>.</div>
     <div class="grid g2">${keys.map(k => { const items = g[k], sent = items.every(r => bool(r.invoiced)), sms = F.invMode[k] === 'sms';
       return `<div class="card" style="box-shadow:none"><div class="row between"><div><b>${esc(items[0].client)}</b><div class="small muted">${items.length} item${items.length === 1 ? '' : 's'} · ${esc(money(items.reduce((s, r) => s + num(r.i.amount), 0)) || '$0')}</div></div>
         <label class="row small" style="gap:6px"><input type="checkbox" class="chk" ${sent ? 'checked' : ''} onchange="markInvoiced('${jsq(k)}',this.checked)"> Sent</label></div>
@@ -385,7 +402,7 @@ function weekToCharge() {
 }
 function copyInvoice(key, btn, mode) {
   const items = weekToCharge().filter(r => nm(r.client) === key);
-  if (!items.length) return toast('Nothing to invoice for this client this week');
+  if (!items.length) return toast('Nothing to invoice for this client on this day');
   copyText(mode === 'sms' ? invoiceSms(items) : invoiceText(items), mode === 'sms' ? 'SMS' : 'Email', btn);
 }
 async function markInvoiced(key, on) {
@@ -395,14 +412,14 @@ async function markInvoiced(key, on) {
 }
 function copyFinal(btn) {
   const F = fState(), list = weekToCharge();
-  const text = `No-show / late cancel final list · ${shortDate(F.from)} – ${shortDate(F.to)}\n\n` + (list.length ? list.map((r, n) => {
+  const text = `No-show / late cancel final list · ${longDate(F.from)}\n\n` + (list.length ? list.map((r, n) => {
     const [cd, ct] = String(r.cancelledAt || '').split(' ');
     return `${n + 1}. ${r.client} · ${r.i.what} · ${money(r.i.amount) || '$0'}\n   Class: ${longDT(r.classDate, r.classTime)}${r.className ? ' · ' + r.className : ''}\n   ${cd ? 'Cancelled: ' + longDT(cd, ct) + ' · ' + r.i.notice : r.i.notice}`;
   }).join('\n') + `\n\nTotal to charge: ${money(list.reduce((s, r) => s + num(r.i.amount), 0))}` : 'Nobody to charge.');
   copyText(text, 'Final list', btn);
 }
 function exportFeesCsv(week) {
-  const F = week ? { from: week, to: addDays(week, 6) } : fState();
+  const F = week ? { from: week, to: week } : fState();
   const head = ['Class date', 'Class time', 'Client', 'Class', 'Teacher', 'Cancelled date', 'Cancelled time', 'Notice', 'What happened', 'On Cancellations', 'On fee list', 'Membership', 'Pricing option', 'Fee', 'Status', 'Invoice sent', 'Notes / flags'];
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   const rows = DB.fees.filter(x => x.classDate >= F.from && x.classDate <= F.to).map(x => Object.assign({ i: feeInfo(x) }, x)).filter(r => r.i.final)
@@ -410,7 +427,7 @@ function exportFeesCsv(week) {
     .map(r => { const [cd, ct] = String(r.cancelledAt || '').split(' ');
       return [dmy(r.classDate), ampm(r.classTime), r.client, r.className, r.teacher, cd ? dmy(cd) : '', ampm(ct), r.i.notice, r.i.what, r.i.fromCx ? 'Yes' : '', r.i.onList ? 'Yes' : '', r.membership, r.pricing, money(r.i.amount), r.status === 'Waived' ? 'Not charging' : r.status || 'To charge', bool(r.invoiced) ? 'Yes' : '', [r.notes, ...r.i.flags].filter(Boolean).join(' · ')].map(q).join(','); });
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + [head.map(q).join(','), ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8' }));
-  a.download = `kwc-fees-${F.from}-to-${F.to}.csv`; a.click();
+  a.download = F.from === F.to ? `kwc-fees-${F.from}.csv` : `kwc-fees-${F.from}-to-${F.to}.csv`; a.click();
 }
 function openFeeSettings() {
   openModal(`${modalHead('Fee settings')}
@@ -458,10 +475,10 @@ async function importCancellations(input) {
 function jumpToWeek(dates) {
   const F = fState(), t = today(); if (!dates.length) return;
   const past = dates.filter(d => d <= t), pool = past.length ? past : dates;
-  const count = {}; pool.forEach(d => { const w = weekRange(d)[0]; count[w] = (count[w] || 0) + 1; });
+  const count = {}; pool.forEach(d => { count[d] = (count[d] || 0) + 1; });
   const best = Object.keys(count).sort((a, b) => count[b] - count[a] || b.localeCompare(a))[0];
   if (best === F.from) return;
-  const w = weekRange(best); F.from = w[0]; F.to = w[1];
+  F.from = F.to = best;
 }
 
 /* ---------- 2. No Show / Late Cancel Fees list (screenshot) ---------- */
@@ -469,7 +486,7 @@ let SCR = [];
 function openScreenImport() {
   SCR = [];
   openModal(`${modalHead('Import the fee list screenshot')}
-    <div class="small muted" style="margin-top:6px">In Mindbody open <b>Settings → Clients → No Show / Late Cancel Fees</b> for the week. Screenshot the <b>Member Details</b> table from Name to Fee type (Win + Shift + S), then <b>press Ctrl + V</b> here or choose the image. More than one page? Add each screenshot before importing.</div>
+    <div class="small muted" style="margin-top:6px">In Mindbody open <b>Settings → Clients → No Show / Late Cancel Fees</b> for the day. Screenshot the <b>Member Details</b> table from Name to Fee type (Win + Shift + S), then <b>press Ctrl + V</b> here or choose the image. More than one page? Add each screenshot before importing.</div>
     <label class="btn primary" style="margin-top:12px">${I.up || I.down2} Choose screenshot<input type="file" class="hide" accept="image/*" multiple onchange="[...this.files].reduce((p,f)=>p.then(()=>scrImage(f)),Promise.resolve());this.value=''"></label>
     <div id="scrMsg" class="small muted" style="margin-top:12px"></div>
     <div id="scrPrev"></div>
@@ -555,7 +572,7 @@ async function importFeeListXlsx(input) {
   if (intro) intro.innerHTML = 'Check each row, fix anything that needs it, then import. Everyone here goes on the final list.';
   if (pick) pick.remove();
   scrAdd(rows, '');
-  if (noDate) $('scrMsg').innerHTML = `<b>${rows.length}</b> row${rows.length === 1 ? '' : 's'} read. <span style="color:var(--bad)">${noDate} had no class date, so they're set to ${esc(shortDate(F.from))} (start of the week shown). Fix the dates below if you know them.</span>`;
+  if (noDate) $('scrMsg').innerHTML = `<b>${rows.length}</b> row${rows.length === 1 ? '' : 's'} read. <span style="color:var(--bad)">${noDate} had no class date, so they're set to ${esc(shortDate(F.from))} (the day shown). Fix the dates below if you know them.</span>`;
 }
 
 /* ---------- link with the Attendance page ----------
@@ -586,13 +603,14 @@ function feeAttBanner(F) {
   const rep = DB.visits.filter(v => v.weekStart <= F.to && v.weekEnd >= F.from && (num(v.noShows) + num(v.cancelled)) > 0);
   if (!rep.length) return '';
   const key = s => nm(String(s).includes(',') ? String(s).split(',').reverse().join(' ') : s).split(' ').sort().join(' ');
-  const onFees = new Set(DB.fees.filter(x => x.classDate >= F.from && x.classDate <= F.to).map(x => key(x.client)));
+  const wk = [rep.reduce((a, v) => v.weekStart < a ? v.weekStart : a, F.from), rep.reduce((a, v) => v.weekEnd > a ? v.weekEnd : a, F.to)];
+  const onFees = new Set(DB.fees.filter(x => x.classDate >= wk[0] && x.classDate <= wk[1]).map(x => key(x.client)));
   const ns = rep.filter(v => num(v.noShows) > 0 && !onFees.has(key(v.client)));
   const cx = rep.filter(v => !num(v.noShows) && num(v.cancelled) > 0 && !onFees.has(key(v.client)));
   const nsAll = rep.filter(v => num(v.noShows) > 0).length;
   return `<div class="banner">${I.info.replace('<svg', '<svg style="width:18px;flex:none"')}<div style="flex:1">
-    <b>Attendance report for this week:</b> ${nsAll} client${nsAll === 1 ? '' : 's'} no-showed and ${rep.filter(v => num(v.cancelled) > 0).length} cancelled.
-    ${ns.length ? `<div style="margin-top:4px"><b style="color:var(--bad)">No-shows not on this fee list yet (${ns.length}):</b> ${ns.map(v => esc(v.client)).join(', ')}. Add their dates on the Attendance page and they come over here automatically.</div>` : '<div style="margin-top:4px">Every no-show from the Attendance report is on this fee list. ✓</div>'}
+    <b>Attendance report for the week of ${esc(shortDate(wk[0]))} – ${esc(shortDate(wk[1]))}:</b> ${nsAll} client${nsAll === 1 ? '' : 's'} no-showed and ${rep.filter(v => num(v.cancelled) > 0).length} cancelled.
+    ${ns.length ? `<div style="margin-top:4px"><b style="color:var(--bad)">No-shows that week not on the fee list yet (${ns.length}):</b> ${ns.map(v => esc(v.client)).join(', ')}. Add their dates on the Attendance page and they come over here automatically.</div>` : '<div style="margin-top:4px">Every no-show from that Attendance report is on the fee list. ✓</div>'}
     ${cx.length ? `<div class="small muted" style="margin-top:4px">Cancelled, not here yet (${cx.length}): ${cx.slice(0, 15).map(v => esc(v.client)).join(', ')}${cx.length > 15 ? '…' : ''}. Import the Cancellations report to check who cancelled late.</div>` : ''}
     </div><a class="btn sm" href="#/attendance">Open Attendance</a></div>`;
 }
