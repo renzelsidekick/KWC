@@ -437,7 +437,18 @@ function openFeeSettings() {
       <textarea class="input" id="fsM" rows="8">${esc(memRules().join('\n'))}</textarea>
       <div class="small muted" style="margin-top:4px">A client's membership or pricing option must contain every word and number on one line. For example "3 connect 169" matches "3 Connect Classes per Week - $169 Monthly". Leave empty to charge every membership.</div></div>
     <div class="row between" style="margin-top:18px"><button class="btn" onclick="closeModal();openFeeMsgs()">${I.chat} Client messages</button>
-      <div class="row"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="cfg.feeHours=+$('fsH').value||2;cfg.feeMems=$('fsM').value.split('\n').map(x=>x.trim()).filter(Boolean);if(!cfg.feeMems.length)cfg.feeMems=['*'];cfg.feeDefault=$('fsF').value.replace(/[^0-9.]/g,'');store(CFG_KEY,cfg);closeModal();renderFees();toast('Saved')">Save</button></div></div>`);
+      <div class="row"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="saveFeeSettings()">Save</button></div></div>`);
+}
+
+function saveFeeSettings() {
+  try {
+    cfg.feeHours = +$('fsH').value || 2;
+    cfg.feeMems = $('fsM').value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+    if (!cfg.feeMems.length) cfg.feeMems = ['*'];
+    cfg.feeDefault = $('fsF').value.replace(/[^0-9.]/g, '');
+    localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+  } catch (e) { return toast('Settings not saved: ' + (e.message || e)); }
+  closeModal(); renderFees(); toast('Settings saved');
 }
 
 /* ---------- 1. Cancellations report (Excel) ---------- */
