@@ -115,7 +115,7 @@ async function pullSheet(quiet) {
   try {
     const gen = Sync.gen;
     const [wk, cl, fo] = await Promise.all(['rfweeks', 'rfclients', 'rffollow'].map(t => rfApi('list', { table: t })));
-    if (!localStorage.getItem(MIG) && !isViewer()) {                             // first time: copy this browser's weeks up
+    if ((!localStorage.getItem(MIG) || (!wk.length && Object.keys(S.reports).length)) && !isViewer()) {   // first time, or an empty Sheet: copy this browser's weeks up instead of wiping them
       localStorage.setItem(MIG, nowIso());
       const have = new Set(wk.map(r => r.id)), ops = [];
       Object.values(S.reports).filter(r => !have.has(r.week.start)).forEach(r => ops.push(...opsForWeek(r)));

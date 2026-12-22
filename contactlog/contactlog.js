@@ -143,7 +143,7 @@ async function loadSheet(quiet) {
     if (rs.length) S.reasonList = rs;
     else if (!Sync.list().some(op => op.table === 'contactreasons')) Sync.set(Sync.list().concat([{ op: 'upsertMany', table: 'contactreasons', rows: S.reasonList.map(r => ({ ...r, updated: new Date().toISOString() })) }]));
     const sheet = rows.map(fromRow).filter(e => e.id && e.date);
-    if (!localStorage.getItem(MIG_KEY)) {            // first time on the Sheet: copy this browser's contacts up
+    if (!localStorage.getItem(MIG_KEY) || (!sheet.length && S.log.length)) {   // first time, or an empty Sheet: copy this browser's contacts up instead of wiping them
       const have = new Set(sheet.map(e => e.id)), extra = S.log.filter(e => !have.has(e.id));
       localStorage.setItem(MIG_KEY, new Date().toISOString());
       if (extra.length) { Sync.set(Sync.list().concat([{ op: 'upsertMany', rows: extra.map(toRow) }])); toast(`Copying ${extra.length} contact${extra.length === 1 ? '' : 's'} from this browser to the Google Sheet`); }
