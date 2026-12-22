@@ -1,0 +1,52 @@
+# Keeps a saved copy of the Hub every Monday, and a button to put it back.
+#
+# Every Monday at 9 AM Melbourne time this saves the site as it is:
+#   - branch "monday-version" = the latest Monday copy
+#   - tag "monday-YYYY-MM-DD" = every Monday copy, kept forever
+#
+# To go back to the Monday version: GitHub → Actions → "Monday version"
+# → Run workflow → choose "restore" → Run. That adds a new commit, so it
+# can be undone. Google Sheet data is not touched.
+name: Monday version
+
+on:
+  schedule:
+    - cron: '0 22 * * 0'   # Sunday 22:00 UTC = Monday 9 AM in Melbourne (summer)
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'save = save a copy now · restore = put back the last Monday copy'
+        type: choice
+        options: [save, restore]
+        default: save
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Save a Monday copy
+        if: github.event_name == 'schedule' || inputs.action == 'save'
+        run: |
+          day=$(TZ=Australia/Melbourne date +%F)
+          git tag -f "monday-$day"
+          git push -f origin "monday-$day"
+          git push -f origin HEAD:refs/heads/monday-version
+      - name: Put back the Monday copy
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'restore'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin monday-version
+          git rm -r -q --ignore-unmatch .
+          git checkout origin/monday-version -- .
+          git checkout HEAD -- .github/workflows/monday-version.yml || true
+          if git diff --cached --quiet; then echo "Already the Monday version."; exit 0; fi
+          git commit -m "Restore the Monday version of the Hub"
+          git push origin HEAD:main
